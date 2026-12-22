@@ -10,7 +10,7 @@ import { addMin, fmtDateTime, fromInput, toInput } from "@/lib/time";
 import { readPhoto } from "@/lib/photo";
 import { crewLoad, waitingFor } from "@/lib/todos";
 import { HTTP } from "@/lib/mode";
-import { RequestBanners, RequestButtons } from "./WoRequests";
+import { DropWarning, RequestBanners, RequestButtons } from "./WoRequests";
 import type { AttachmentKind, Priority, WorkOrder } from "@/lib/types";
 
 type P = { wo: WorkOrder };
@@ -37,6 +37,7 @@ export function ActionPanel({ wo }: P) {
         <Btn key={t.to} variant={t.secondary ? "ghost" : "primary"} disabled={t.to === "Closed" && blockers.length > 0} onClick={() => start(t)}>{t.label}</Btn>))}</div>}
       {current && (
         <div className="mt-3 space-y-3 rounded-lg border border-slate-300 bg-slate-50 p-3">
+          {(current.to === "Cancelled" || current.to === "Rejected") && <DropWarning wo={wo} />}
           {current.to === "Duplicate"
             ? <Field label="ซ้ำกับใบงาน"><Pick value={dup} onChange={setDup} options={wos.filter((w) => w.id !== wo.id && w.type === "BM" && isActive(w.status)).sort((a, b) => +(b.assetId === wo.assetId) - +(a.assetId === wo.assetId)).map((w) => [w.id, `${w.no} · ${assetById(w.assetId)?.name} · ${w.title}`])} /></Field>
             : <Field label={`${current.reason} *`}><input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls} /></Field>}

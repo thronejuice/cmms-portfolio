@@ -49,6 +49,19 @@ test("two people act on the same job: the second sees why it was refused", async
   await press(other, "ยืนยัน: ยกเลิกงาน"); await expect(other.getByText(/สถานะของใบงานเปลี่ยนไปแล้ว/)).toBeVisible(); await expect(other.getByText("ใบงานนี้จบแล้ว")).toBeVisible();
 });
 
+test("dropping a job that other reports were closed for warns first, and still works", async ({ as }) => {
+  const operator = await as("E1001"); const symptom = `น้ำมันรั่ว ${Date.now()}`;
+  const main = await report(operator, "เครื่องปั๊ม 160T", `${symptom} ก`); await operator.goto("/"); const copy = await report(operator, "เครื่องปั๊ม 160T", `${symptom} ข`);
+  const boss = await as("M3001"); await signedIn(boss); const warning = boss.getByRole("note").filter({ hasText: "มี 1 ใบที่ปิดไปเพราะซ้ำกับใบนี้" });
+  await boss.goto(main); await press(boss, "ยกเลิกงาน"); await expect(boss.getByLabel("เหตุผลที่ยกเลิก *")).toBeVisible(); await expect(warning).toHaveCount(0);
+  await boss.goto(copy); await press(boss, "เป็นใบซ้ำ"); await choose(boss, "ซ้ำกับใบงาน", `${symptom} ก`); await press(boss, "ยืนยัน: เป็นใบซ้ำ"); await expect(boss.getByText("ใบงานนี้จบแล้ว")).toBeVisible();
+  await boss.goto(main); await press(boss, "เริ่มคัดกรอง"); for (const button of ["ปฏิเสธ (ไม่ใช่งานซ่อม)", "ยกเลิกงาน"]) { await press(boss, button); await expect(warning).toBeVisible(); await expect(warning.getByRole("link")).toHaveAttribute("href", copy); await press(boss, "ไม่ทำ"); await expect(warning).toHaveCount(0); }
+  // The same when the reporter asked for it, where one press is enough.
+  await operator.goto(main); await press(operator, "แจ้งผิด ขอยกเลิกใบนี้"); await operator.getByLabel("เหตุผลที่ขอยกเลิก *").fill("แจ้งผิด"); await press(operator, "ส่งคำขอยกเลิก");
+  await expect(operator.getByText("ผู้แจ้งขอยกเลิกใบนี้")).toBeVisible(); await expect(operator.getByRole("note")).toHaveCount(0);
+  await boss.reload(); await expect(warning).toBeVisible(); await press(boss, "ยกเลิกใบตามคำขอ"); await expect(boss.getByText("ใบงานนี้จบแล้ว")).toBeVisible(); await expect(warning).toHaveCount(0);
+});
+
 test("a report that lost its connection is sent once", async ({ as }) => {
   const operator = await as("E1001"); const symptom = `สายพานขาด ${Date.now()}`; let lost = 0;
   // The first answer never arrives, although the server has already opened the job.

@@ -116,6 +116,9 @@ export const repeatOf = (wo: WorkOrder, all: WorkOrder[]) => !wo.failureCategory
   : all.find((p) => p.id !== wo.id && p.type === "BM" && p.assetId === wo.assetId && p.failureCategory === wo.failureCategory && p.status === "Closed" && p.closedAt
     && time(p.closedAt) <= time(wo.reportedAt) && time(wo.reportedAt) - time(p.closedAt) <= REPEAT_DAYS * 86400_000);
 
+/** Reports closed as copies of this job. Nobody follows them if this job is dropped. */
+export const duplicatesOf = (wo: WorkOrder, all: WorkOrder[]) => wo.duplicates ?? all.filter((w) => w.duplicateOf === wo.id).map((w) => w.id);
+
 export function assetStatus(assetId: string, wos: WorkOrder[]): "stopped" | "maintenance" | "running" {
   const mine = wos.filter((w) => w.assetId === assetId && isActive(w.status));
   if (mine.some((w) => w.downtimes.some((d) => !d.end))) return "stopped";
