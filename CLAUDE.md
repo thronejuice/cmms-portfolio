@@ -9,7 +9,8 @@
 | ค่าที่คำนวณจาก state/props | คำนวณตอน render |
 | ทำอะไรหลังผู้ใช้กด | ทำใน event handler |
 | ล้าง state เมื่อเปลี่ยนรายการ | ใส่ `key` ให้ component |
+| พาไปหน้าอื่นตามสถานะ | `redirect()` ตอน render |
 | โหลดข้อมูล | `useLoad` ที่มีอยู่แล้ว |
-| ติดตามสิ่งนอก React เช่น localStorage, ตัวจับเวลา | `useSyncExternalStore` |
+| ติดตามสิ่งนอก React เช่น localStorage, ตัวจับเวลา | `useSyncExternalStore` (ตัวอย่าง: `web/src/lib/app-store.ts`) |
 
-ไฟล์เดิมที่ยังใช้อยู่มีรายชื่อยกเว้นใน `web/eslint.config.mjs` ให้ลดลงได้อย่างเดียว ห้ามเพิ่ม
+ไม่มีไฟล์ไหนได้รับยกเว้น

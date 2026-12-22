@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import { useApp } from "@/components/AppProvider";
 import { Btn, Card, Field, PageHeader, Pick, fileCls, inputCls } from "@/components/ui";
 import { SYMPTOM_TEMPLATES, activeAssets, assetById } from "@/lib/directory";
@@ -17,18 +17,20 @@ const DRAFT = "cmms-bm-draft-v2";
 const AGO = [[0, "ตอนนี้"], [5, "5 นาทีก่อน"], [15, "15 นาทีก่อน"], [30, "30 นาทีก่อน"]] as const;
 
 // Not the page's own `searchParams`: this page is built ahead of time, when nobody is signed in and there is no address to read.
-export default function Report() { return <Suspense><Form /></Suspense>; }
+export default function Report() { return <Suspense><FromLink /></Suspense>; }
+// Another link starts another form.
+function FromLink() { const params = useSearchParams(); return <Form key={params.toString()} query={{ asset: params.get("asset") ?? undefined, prev: params.get("prev") ?? undefined, no: params.get("no") ?? undefined }} />; }
 
-function Form() {
-  const params = useSearchParams(); const query = { asset: params.get("asset") ?? undefined, prev: params.get("prev") ?? undefined, no: params.get("no") ?? undefined }; const { act, wos, showError } = useApp();
-  const [assetId, setAsset] = useState(query.asset ?? ""); const [symptom, setSymptom] = useState(""); const [cond, setCond] = useState<MachineCondition>("stopped"); const [safety, setSafety] = useState(false);
-  const [ago, setAgo] = useState<number | "custom">(0); const [custom, setCustom] = useState(""); const [impact, setImpact] = useState(""); const [qty, setQty] = useState("");
+interface Draft { assetId: string; symptom: string; cond: MachineCondition; safety: boolean; impact: string; qty: string; at: string }
+const readDraft = (): Partial<Draft> | null => { try { return JSON.parse(localStorage.getItem(DRAFT) ?? "null"); } catch { return null; } };
+
+function Form({ query }: { query: { asset?: string; prev?: string; no?: string } }) {
+  // The shell shows pages only after sign-in, so this never runs on the server.
+  const [draft] = useState(() => (query.asset ? null : readDraft())); const { act, wos, showError } = useApp();
+  const [assetId, setAsset] = useState(query.asset ?? draft?.assetId ?? ""); const [symptom, setSymptom] = useState(draft?.symptom ?? ""); const [cond, setCond] = useState<MachineCondition>(draft?.cond ?? "stopped"); const [safety, setSafety] = useState(draft?.safety ?? false);
+  const [ago, setAgo] = useState<number | "custom">(draft ? "custom" : 0); const [custom, setCustom] = useState(draft?.at ?? ""); const [impact, setImpact] = useState(draft?.impact ?? ""); const [qty, setQty] = useState(draft?.qty ?? "");
   const [photos, setPhotos] = useState<{ name: string; dataUrl: string }[]>([]);
-  const [draftMsg, setDraft] = useState(""); const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [key] = useState(() => (HTTP ? crypto.randomUUID() : undefined));
-  useEffect(() => {
-    if (query.asset) return;
-    try { const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null"); if (d) { setAsset(d.assetId); setSymptom(d.symptom); setCond(d.cond); setSafety(d.safety); setImpact(d.impact); setQty(d.qty); setCustom(d.at); setAgo("custom"); setDraft("เปิดร่างที่ยังไม่ได้ส่ง ตรวจเวลาอีกครั้งก่อนส่ง"); } } catch {}
-  }, [query.asset]);
+  const [draftMsg, setDraft] = useState(draft ? "เปิดร่างที่ยังไม่ได้ส่ง ตรวจเวลาอีกครั้งก่อนส่ง" : ""); const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [key] = useState(() => (HTTP ? crypto.randomUUID() : undefined));
   const asset = assetById(assetId); const openJobs = wos.filter((w) => w.type === "BM" && w.assetId === assetId && isActive(w.status));
   const happenedAt = () => (ago === "custom" ? fromInput(custom) : addMin(nowIso(), -ago));
   const saveDraft = () => { try { localStorage.setItem(DRAFT, JSON.stringify({ assetId, symptom, cond, safety, impact, qty, at: toInput(happenedAt()) })); setDraft(`บันทึกร่างในเครื่องนี้แล้ว ยังไม่ได้ส่ง${photos.length ? " (ไม่รวมรูป)" : ""}`); } catch { setDraft("บันทึกร่างไม่สำเร็จ"); } };

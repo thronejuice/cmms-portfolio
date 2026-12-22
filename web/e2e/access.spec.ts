@@ -49,3 +49,17 @@ test("reports, SLA and acting supervisors", async ({ as }) => {
   await manager.goto("/delegations"); await manager.locator("select").last().selectOption({ index: 1 }); await press(manager, "บันทึก"); await expect(manager.getByRole("cell", { name: "มีผลอยู่" }).first()).toBeVisible();
   await manager.getByRole("button", { name: "ยกเลิก", exact: true }).first().click(); await expect(manager.getByRole("cell", { name: "ยกเลิกแล้ว" }).first()).toBeVisible();
 });
+
+test("the back button after signing out leads to sign-in, not to an empty page", async ({ page }) => {
+  await page.goto("/login"); await signIn(page, "Q5001"); await signedIn(page); await page.goto("/work-orders?x=1"); await expect(page.getByRole("heading", { name: /ใบสั่งงาน/ })).toBeVisible();
+  await page.getByRole("button", { name: /ออก/ }).click(); await expect(page).toHaveURL(/\/login\?next=%2Fwork-orders%3Fx%3D1$/); await expect(page.getByLabel("รหัสพนักงาน")).toBeVisible();
+  await page.goBack(); await expect(page).toHaveURL(/\/login/); await expect(page.getByLabel("รหัสพนักงาน")).toBeVisible();
+});
+
+test("a draft report comes back, but not over a machine that a link chose", async ({ as }) => {
+  const operator = await as("E1001"); await signedIn(operator); await operator.goto("/report");
+  const machine = operator.getByRole("combobox", { name: "เครื่องจักร *" }); const symptom = operator.getByLabel("อาการ *");
+  await machine.selectOption({ index: 1 }); const id = await machine.inputValue(); await symptom.fill("ร่างทดสอบ"); await press(operator, "บันทึกร่าง");
+  await operator.reload(); await expect(machine).toHaveValue(id); await expect(symptom).toHaveValue("ร่างทดสอบ");
+  await operator.goto(`/report?asset=${id}`); await expect(machine).toHaveValue(id); await expect(symptom).toHaveValue("");
+});

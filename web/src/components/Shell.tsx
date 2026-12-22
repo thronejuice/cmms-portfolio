@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { redirect, usePathname } from "next/navigation";
+import { useState } from "react";
 import { Activity, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, Cog, FileText, Gauge, Inbox, ListChecks, MapPin, Menu, PlusCircle, ScrollText, ShoppingCart, Tags, Truck, UserCheck, Users, Wallet, Wrench, X } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { ROLE_LABEL } from "@/lib/workflow";
@@ -22,13 +22,11 @@ const NAV = [
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const { user, login, logout, ready, stale, may, roles, db, now, act, skip, reset, refresh } = useApp();
-  const path = usePathname(); const router = useRouter(); const [open, setOpen] = useState(false);
+  const path = usePathname(); const [open, setOpen] = useState(false);
   const isLogin = path === "/login";
   const mustChange = !!db?.me?.mustChangePassword;
-  useEffect(() => {
-    if (ready && !user && !isLogin) router.replace(HTTP && path !== "/" ? `/login?next=${encodeURIComponent(path + window.location.search)}` : "/login");
-    if (user && mustChange && path !== "/password") router.replace("/password");
-  }, [ready, user, isLogin, router, path, mustChange]);
+  if (ready && !user && !isLogin) redirect(HTTP && path !== "/" ? `/login?next=${encodeURIComponent(path + window.location.search)}` : "/login");
+  if (user && mustChange && path !== "/password") redirect("/password");
   if (isLogin) return <>{children}</>;
   if (!user || !ready) return <div className="p-8 text-slate-500">{stale ? <>เชื่อมต่อระบบไม่ได้ <button onClick={refresh} className="min-h-11 px-2 text-blue-700 underline">ลองใหม่</button></> : "กำลังโหลด…"}</div>;
   if (mustChange) return <main className="mx-auto max-w-md p-4">{path === "/password" ? children : null}</main>;

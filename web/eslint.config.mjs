@@ -23,19 +23,6 @@ const eslintConfig = [
     },
   },
   {
-    // Written before the rule. Take a file off this list once it no longer needs an effect, and never add one.
-    files: [
-      "src/app/login/page.tsx",
-      "src/app/q/*/page.tsx",
-      "src/app/report/page.tsx",
-      "src/app/work-orders/*/page.tsx",
-      "src/components/AppProvider.tsx",
-      "src/components/Shell.tsx",
-      "src/lib/useLoad.ts",
-    ],
-    rules: { "no-restricted-syntax": "off" },
-  },
-  {
     ignores: [
       "node_modules/**",
       ".next/**",

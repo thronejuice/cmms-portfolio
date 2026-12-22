@@ -1,6 +1,6 @@
 "use client";
-import { useRouter } from "next/navigation";
-import { use, useEffect, useState } from "react";
+import { redirect, useRouter } from "next/navigation";
+import { use, useState } from "react";
 import { useApp } from "@/components/AppProvider";
 import { Btn, Field, inputCls } from "@/components/ui";
 import { USERS } from "@/lib/directory";
@@ -9,9 +9,9 @@ import { safeNext } from "@/lib/next";
 import { ROLE_LABEL } from "@/lib/workflow";
 
 function SignIn({ next }: { next?: string }) {
-  const { login, user, ready, stale } = useApp(); const router = useRouter();
+  const { login, user, ready, stale } = useApp();
   const [code, setCode] = useState(""); const [password, setPassword] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
-  useEffect(() => { if (user) router.replace(safeNext(next, window.location.origin)); }, [user, next, router]);
+  if (user) redirect(safeNext(next, window.location.origin));
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setBusy(true); setError("");
     try { await login(code.trim(), password); } catch (x) { setError(x instanceof Error ? x.message : String(x)); setPassword(""); }
