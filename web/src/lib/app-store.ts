@@ -52,7 +52,7 @@ export const watchApp = (job?: string) => (listener: () => void) => {
   if (!state.data || (HTTP && job)) refresh();
   const again = () => { if (!HTTP || document.visibilityState === "visible") refresh(); };
   const t = setInterval(again, POLL_MS); if (HTTP) document.addEventListener("visibilitychange", again);
-  return () => { listeners.delete(listener); clearInterval(t); document.removeEventListener("visibilitychange", again); };
+  return () => { listeners.delete(listener); clearInterval(t); if (HTTP) document.removeEventListener("visibilitychange", again); };
 };
 
 /** The demo only asks who; the API also needs the password. */
