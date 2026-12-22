@@ -37,7 +37,8 @@ func New(svc *service.Service, cfg config.Config) *fiber.App {
 	s := &server{svc, cfg.CookieSecure, cfg.SessionTTL}
 	app := fiber.New(fiber.Config{
 		AppName: "cmms-api", DisableStartupMessage: true, ErrorHandler: writeError, BodyLimit: service.MaxPhotoBytes + maxJSONBytes,
-		ReadTimeout: 2 * time.Minute, WriteTimeout: 2 * time.Minute, // a photo over weak factory Wi-Fi IdleTimeout: 60 * time.Second,
+		ReadTimeout: 2 * time.Minute, WriteTimeout: 2 * time.Minute, // a photo over weak factory Wi-Fi
+		IdleTimeout:             60 * time.Second,
 		Immutable:               true, // request strings outlive the handler in audit entries
 		EnableTrustedProxyCheck: true, TrustedProxies: cfg.TrustedProxies, ProxyHeader: "X-Real-IP",
 	})
@@ -111,6 +112,9 @@ func New(svc *service.Service, cfg config.Config) *fiber.App {
 	v1.Get("/actings/deputies", s.signedIn, can(authz.ActingManage), s.listDeputies)
 	v1.Post("/actings", s.signedIn, can(authz.ActingManage), s.createActing)
 	v1.Post("/actings/:id/cancel", s.signedIn, can(authz.ActingManage), s.cancelActing)
+	v1.Get("/dashboard", s.signedIn, can(authz.WorkOrderRead), s.dashboard)
+	v1.Get("/reports/kpis", s.signedIn, can(authz.ReportRead), s.kpis)
+	v1.Get("/reports/export", s.signedIn, can(authz.ReportRead), s.exportReport)
 	v1.Put("/me/duty", s.signedIn, can(authz.DutySelf), s.setDuty)
 
 	app.Use(func(*fiber.Ctx) error { return service.ErrNotFound })

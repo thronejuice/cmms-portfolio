@@ -43,8 +43,6 @@ const (
 	admin      = "admin"
 )
 
-var statusLabel = map[domain.Status]string{domain.Rejected: "ปฏิเสธ", domain.Cancelled: "ยกเลิก", domain.Duplicate: "ใบซ้ำ", domain.Closed: "ปิดงาน"}
-
 // job is one change to a locked work order, inside one transaction.
 type job struct {
 	context.Context
@@ -211,10 +209,14 @@ func (j *job) sendRole(role, title, level string) error {
 }
 
 func (j *job) clock(at time.Time) string {
-	if loc, err := time.LoadLocation(j.w.Timezone); err == nil {
-		at = at.In(loc)
+	return at.In(location(j.w.Timezone)).Format("02/01/2006 15:04")
+}
+
+func location(name string) *time.Location {
+	if loc, err := time.LoadLocation(name); err == nil {
+		return loc
 	}
-	return at.Format("02/01/2006 15:04")
+	return time.UTC
 }
 
 // ---- triage and assignment
@@ -616,7 +618,7 @@ func (j *job) announce(was domain.Status) error {
 		send(append(to, boss...), "เครื่องเสียอีก งานถูกเปิดใหม่", "critical")
 	default:
 		if to.IsEnded() {
-			send(reporter, "ใบแจ้งของคุณ: "+statusLabel[to], "info")
+			send(reporter, "ใบแจ้งของคุณ: "+to.Label(), "info")
 		}
 	}
 	return errors.Join(errs...)

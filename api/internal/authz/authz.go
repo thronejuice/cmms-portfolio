@@ -17,6 +17,7 @@ const (
 	WorkOrderRead   Permission = "wo.read"
 	DutySelf        Permission = "duty.self"
 	ActingManage    Permission = "acting.manage"
+	ReportRead      Permission = "report.read"
 )
 
 // ActingRoles can be handed to a deputy. Other roles of the same person stay with them.

@@ -950,6 +950,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How things are right now on the lines the person may see. */
+        get: operations["getDashboard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/kpis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Counts the breakdowns reported on the given days, without rejected, cancelled and duplicate ones, next to the same number of days before.
+         *     Downtime runs from the real stop until production confirms the machine. MTTR is the time spent diagnosing and repairing, without waiting and testing.
+         *     MTBF is an estimate from calendar time: (machines × period − downtime) ÷ breakdowns.
+         */
+        get: operations["getKpis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The same report as a file, with one row for every job it counts. CSV has the rows only, PDF the main columns. */
+        get: operations["exportReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit-logs": {
         parameters: {
             query?: never;
@@ -1255,6 +1310,74 @@ export interface components {
             /** Format: uuid */
             previous_id: string | null;
             previous_no: string | null;
+            /**
+             * Format: uuid
+             * @description The same machine had the same kind of failure within 7 days before
+             */
+            repeat_of_id: string | null;
+            repeat_of_no: string | null;
+        };
+        Kpi: {
+            breakdowns: number;
+            machines: number;
+            downtime_minutes: number;
+            mttr_minutes: number | null;
+            mtbf_hours: number | null;
+            response_percent: number | null;
+            arrival_percent: number | null;
+            restoration_percent: number | null;
+            breached_jobs: number;
+            avg_response_minutes: number | null;
+            avg_restoration_minutes: number | null;
+            repeat_machine_percent: number | null;
+        };
+        ReportDay: {
+            /** Format: date */
+            date: string;
+            breakdowns: number;
+            downtime_minutes: number;
+        };
+        ReportPlace: {
+            /** Format: uuid */
+            id: string;
+            code: string;
+            name: string;
+            breakdowns: number;
+            downtime_minutes: number;
+        };
+        ReportCount: {
+            name: string;
+            count: number;
+        };
+        KpiReport: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            current: components["schemas"]["Kpi"];
+            previous: components["schemas"]["Kpi"];
+            daily: components["schemas"]["ReportDay"][];
+            by_line: components["schemas"]["ReportPlace"][];
+            by_asset: components["schemas"]["ReportPlace"][];
+            by_category: components["schemas"]["ReportCount"][];
+            by_cause: components["schemas"]["ReportCount"][];
+        };
+        Dashboard: {
+            stopped_machines: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            }[];
+            open_jobs: number;
+            /** @description An SLA clock is past the escalation level */
+            at_risk_jobs: number;
+            testing_jobs: number;
+            /** @description Waiting to be closed */
+            restored_jobs: number;
+            watch: components["schemas"]["JobRisk"][];
+        };
+        JobRisk: components["schemas"]["WorkOrder"] & {
+            sla: components["schemas"]["SlaMeter"][];
         };
         WorkOrderDetail: components["schemas"]["WorkOrder"] & {
             sla_target: components["schemas"]["SlaTarget"];
@@ -3415,6 +3538,95 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    getDashboard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The numbers and the jobs closest to their SLA */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dashboard"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    getKpis: {
+        parameters: {
+            query: {
+                /** @description First day, on the calendar of the plant */
+                from: string;
+                /** @description Last day, included. At most 366 days */
+                to: string;
+                line_id?: string;
+                asset_id?: string;
+                priority?: components["schemas"]["Priority"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KpiReport"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    exportReport: {
+        parameters: {
+            query: {
+                format: "csv" | "xlsx" | "pdf";
+                /** @description First day, on the calendar of the plant */
+                from: string;
+                /** @description Last day, included. At most 366 days */
+                to: string;
+                line_id?: string;
+                asset_id?: string;
+                priority?: components["schemas"]["Priority"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                    "application/pdf": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            422: components["responses"]["Error"];
         };
     };
     listAuditLogs: {
