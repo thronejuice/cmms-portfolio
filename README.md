@@ -2,6 +2,8 @@
 
 A portfolio project: a Computerized Maintenance Management System (CMMS) built around a **Breakdown Maintenance (BM)** workflow with SLA tracking, downtime, triage and KPIs.
 
+**Live demo:** https://cmms-portfolio-lemon.vercel.app (no sign-up; pick a role to start. Data stays in your browser.)
+
 > **All data is fictional** ("Demo Auto Parts Co."). No real company, people, assets or figures. Feature scope was inspired by [Atlas CMMS](https://github.com/Grashjs/cmms) (AGPLv3); this project is a from-scratch rewrite and contains none of its code.
 
 **Stack:** Next.js (App Router) · TypeScript · Tailwind · Recharts — planned backend: Go Fiber · PostgreSQL (GORM) · MinIO · Docker Compose.
