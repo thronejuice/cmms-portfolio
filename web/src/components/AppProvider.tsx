@@ -90,8 +90,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   return (
     <C.Provider value={{ user, login, logout, roles, may, db: state?.db as Db, wos: state?.db.workOrders ?? [], now: state?.now ?? "", ready: !!state, stale, openJob, act, refresh, showError, skip, reset }}>
       {children}
+      {/* At the top, because the button to try again is usually at the bottom of a form. */}
       {toast && (
-        <div role={toast.bad ? "alert" : "status"} className={`fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-lg items-start justify-between gap-3 rounded-lg p-3 text-sm text-white shadow-lg ${toast.bad ? "bg-red-700" : "bg-green-700"}`}>
+        <div role={toast.bad ? "alert" : "status"} className={`fixed inset-x-4 top-20 z-50 mx-auto flex max-w-lg items-start justify-between gap-3 rounded-lg p-3 text-sm text-white shadow-lg ${toast.bad ? "bg-red-700" : "bg-green-700"}`}>
           <span>{toast.text}</span><button aria-label="ปิดข้อความ" onClick={() => setToast(null)} className="min-h-6 min-w-6">✕</button>
         </div>)}
     </C.Provider>

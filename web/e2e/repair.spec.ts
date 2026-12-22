@@ -55,6 +55,7 @@ test("a report that lost its connection is sent once", async ({ as }) => {
   await operator.route("**/api/v1/breakdowns", async (r) => { if (lost++) return r.continue(); await r.fetch(); await r.abort(); });
   await signedIn(operator); await operator.goto("/report"); await choose(operator, "เครื่องจักร *", "เครื่องปั๊ม 160T"); await operator.getByLabel("อาการ *").fill(symptom);
   await press(operator, "ส่งแจ้งซ่อม"); await expect(operator.getByText("เชื่อมต่อระบบไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่")).toBeVisible();
-  await press(operator, "ส่งแจ้งซ่อม"); await expect(operator.getByText("ส่งแจ้งซ่อมแล้ว")).toBeVisible();
+  // At once: the message must not cover the button.
+  await operator.getByRole("button", { name: "ส่งแจ้งซ่อม", exact: true }).click({ timeout: 3_000 }); await expect(operator.getByText("ส่งแจ้งซ่อมแล้ว")).toBeVisible();
   await operator.goto("/work-orders"); await operator.getByLabel("ค้นหา").fill(symptom); await expect(operator.getByText("1 รายการ", { exact: true })).toBeVisible();
 });

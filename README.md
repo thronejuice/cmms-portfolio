@@ -53,7 +53,7 @@ Open http://localhost:3000 and sign in as `E1001` (operator), `M2001` (technicia
 
 The hosted demo and `npm run dev` keep their data in one browser (`localStorage`), so a job reported on one device does not appear on another. Both modes sit behind one interface, `CmmsApi` in `web/src/lib/api.ts`; the mode is chosen when the app is built.
 
-To install it on a server, see [docs/DEPLOY.md](docs/DEPLOY.md). To run the end-to-end tests against `docker compose up`: `cd web && npx playwright install chromium && npm run e2e`.
+To install it on a server, see [docs/DEPLOY.md](docs/DEPLOY.md). To try it out with real users first, see [docs/UAT.md](docs/UAT.md). To run the end-to-end tests against `docker compose up`: `cd web && npx playwright install chromium && npm run e2e`.
 
 ### API
 
