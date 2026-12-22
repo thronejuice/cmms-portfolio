@@ -79,7 +79,7 @@ export const PAGE_ROLES: Record<string, Role[]> = {
   "/purchase-orders": MGMT, "/vendors": MGMT, "/costs": MGMT,
   "/files": [...MAINT, "prod_supervisor"], "/locations": [...MAINT, "prod_supervisor"], "/analytics": [...MGMT, "prod_supervisor"],
   "/delegations": ["supervisor", "prod_supervisor", "manager", "admin"],
-  "/users": ["admin"], "/settings/sla": ["admin", "manager", "supervisor"], "/audit": ["admin", "manager", "viewer"],
+  "/users": ["admin"], "/settings/sla": ["admin", "manager", "supervisor"], "/settings/choices": ["admin"], "/audit": ["admin", "manager", "viewer"],
 };
 const pageOf = (path: string, pages: object) => Object.keys(pages).filter((p) => p === path || (p !== "/" && path.startsWith(p + "/"))).sort((a, b) => b.length - a.length)[0];
 export function canOpen(path: string, roles: Role[]) {
@@ -90,7 +90,7 @@ export function canOpen(path: string, roles: Role[]) {
 /** The pages that work with the API, and the permission each one needs. The other modules exist only in the demo. */
 const PAGE_PERMISSION: Record<string, string | null> = {
   "/": null, "/password": null, "/q": null, "/notifications": null, "/work-orders": "wo.read", "/assets": "org.read", "/report": "breakdown.create", "/requests": null,
-  "/analytics": "report.read", "/delegations": "acting.manage", "/users": "user.admin", "/settings/sla": "sla.read", "/audit": "audit.read", "/locations": "master.write",
+  "/analytics": "report.read", "/delegations": "acting.manage", "/users": "user.admin", "/settings/sla": "sla.read", "/audit": "audit.read", "/locations": "master.write", "/settings/choices": "master.write",
 };
 export function canOpenWith(path: string, permissions: string[], roles: Role[]) {
   const key = pageOf(path, PAGE_PERMISSION); if (!key) return false;

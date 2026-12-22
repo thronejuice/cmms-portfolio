@@ -112,6 +112,8 @@ export function TriagePanel({ wo }: P) {
   );
 }
 
+/** A choice that was switched off later stays valid on the job that already has it. */
+const withCurrent = (list: string[], current?: string) => (current && !list.includes(current) ? [...list, current] : list);
 export function RepairPanel({ wo }: P) {
   const { user, db, now, act } = useApp(); const edit = canRecord(db, wo, user!.id, now) && wo.type === "BM";
   const [cat, setCat] = useState(wo.failureCategory ?? ""); const [cause, setCause] = useState(wo.rootCause ?? ""); const [fix, setFix] = useState(wo.repairAction ?? ""); const [diag, setDiag] = useState(wo.diagnosis ?? "");
@@ -119,9 +121,9 @@ export function RepairPanel({ wo }: P) {
     <Card title="ผลวิเคราะห์และการซ่อม">
       {edit ? (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="ประเภทความเสีย"><Pick value={cat} onChange={setCat} empty="ยังไม่ระบุ" options={FAILURE_CATEGORIES} /></Field>
-          <Field label="สาเหตุราก"><Pick value={cause} onChange={setCause} empty="กำลังตรวจสอบ" options={[...ROOT_CAUSES, UNKNOWN_CAUSE]} /></Field>
-          <Field label="วิธีซ่อม"><Pick value={fix} onChange={setFix} empty="ยังไม่ระบุ" options={REPAIR_ACTIONS} /></Field>
+          <Field label="ประเภทความเสีย"><Pick value={cat} onChange={setCat} empty="ยังไม่ระบุ" options={withCurrent(FAILURE_CATEGORIES, wo.failureCategory)} /></Field>
+          <Field label="สาเหตุราก"><Pick value={cause} onChange={setCause} empty="กำลังตรวจสอบ" options={withCurrent([...ROOT_CAUSES, UNKNOWN_CAUSE], wo.rootCause)} /></Field>
+          <Field label="วิธีซ่อม"><Pick value={fix} onChange={setFix} empty="ยังไม่ระบุ" options={withCurrent(REPAIR_ACTIONS, wo.repairAction)} /></Field>
           <div className="sm:col-span-3"><Field label="สิ่งที่พบ"><textarea rows={2} value={diag} onChange={(e) => setDiag(e.target.value)} className={`${inputCls} py-2`} /></Field></div>
           <div><Btn onClick={() => act({ type: "classify", id: wo.id, failureCategory: cat, rootCause: cause, repairAction: fix, diagnosis: diag }, "บันทึกผลซ่อมแล้ว")}>บันทึกผลซ่อม</Btn></div>
         </div>

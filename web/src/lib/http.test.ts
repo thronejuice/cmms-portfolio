@@ -54,6 +54,7 @@ it("goes back only to a page of this site after signing in", () => {
 });
 it("opens only the pages that work with the API, by permission", () => {
   expect(canOpenWith("/users", ["wo.read"], ["technician"])).toBe(false); expect(canOpenWith("/users", ["user.admin"], ["admin"])).toBe(true);
+  expect(canOpenWith("/settings/choices", ["sla.read"], ["manager"])).toBe(false); expect(canOpenWith("/settings/choices", ["master.write"], ["admin"])).toBe(true);
   expect(canOpenWith("/work-orders/1", ["wo.read"], ["technician"])).toBe(true); expect(canOpenWith("/pm", ["wo.read", "user.admin"], ["admin"])).toBe(false);
 });
 it("shows only what a change touched in the audit log", async () => {
