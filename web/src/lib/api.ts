@@ -1,64 +1,49 @@
-import type { Priority, WoStatus, WorkOrder } from "./types";
-import { WORK_ORDERS, NOW } from "@/mock/data";
+import type { Db } from "./types";
+import { NOW, seedDb } from "@/mock/data";
+import { RuleError, execute, runSlaAlerts, type Command } from "./engine";
 
-/** Swappable API layer. NEXT_PUBLIC_API_MODE=mock (default) uses in-browser data; "http" calls the Go Fiber API. */
+/** Swappable API layer. NEXT_PUBLIC_API_MODE=mock (default) uses in-browser data; "http" will call the Go Fiber API. */
 export interface CmmsApi {
-  listWorkOrders(): Promise<WorkOrder[]>;
-  createBreakdown(input: { assetId: string; symptom: string; machineCondition: WorkOrder["machineCondition"]; safetyRisk: boolean; stoppedAt?: string; reporter: string }): Promise<WorkOrder>;
-  transition(id: string, to: WoStatus, actor: string, note?: string): Promise<WorkOrder>;
-  setPriority(id: string, p: Priority, actor: string): Promise<WorkOrder>;
+  getState(): Promise<Db>;
+  /** Runs one business command as `actor`; rejects with RuleError when a rule blocks it. Returns the new id, if any. */
+  run(cmd: Command, actor: string): Promise<string | undefined>;
 }
 
-const KEY = "cmms-portfolio-wo-v1";
-let mem: WorkOrder[] | null = null;
-const load = (): WorkOrder[] => {
-  if (mem) return mem;
-  try { const s = localStorage.getItem(KEY); if (s) return (mem = JSON.parse(s)); } catch {}
-  return (mem = structuredClone(WORK_ORDERS));
-};
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
-export const resetMock = () => { mem = null; try { localStorage.removeItem(KEY); } catch {} };
-// Demo clock: starts at the fixed demo "now" and advances in real time, so SLA numbers stay coherent.
-const T0 = Date.now();
-export const demoNow = () => new Date(new Date(NOW).getTime() + (Date.now() - T0)).toISOString();
-const nowIso = demoNow;
+const KEY = "cmms-portfolio-db-v2";
+let memory: Db | null = null;
+
+// Demo clock: starts at the fixed demo "now", advances in real time, and resumes from the last time seen after a reload.
+let base = new Date(NOW).getTime(); let anchor = Date.now();
+export const demoNow = () => new Date(base + (Date.now() - anchor)).toISOString();
+const setClock = (ms: number) => { base = ms; anchor = Date.now(); };
+
+function load(): Db {
+  let db = memory;
+  // Always re-read storage so two tabs do not overwrite each other.
+  try { const s = localStorage.getItem(KEY); if (s) db = JSON.parse(s); } catch {}
+  db ??= seedDb();
+  if (new Date(db.clock).getTime() > new Date(demoNow()).getTime()) setClock(new Date(db.clock).getTime());
+  return db;
+}
+function save(db: Db) {
+  db.clock = demoNow();
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch (e) { if (e instanceof DOMException && e.name === "QuotaExceededError") throw new RuleError("พื้นที่เก็บข้อมูลในเบราว์เซอร์เต็ม ลบรูปหรือกดเริ่มข้อมูลใหม่"); }
+  memory = db;
+}
+
+export function fastForward(min: number) { const db = load(); setClock(new Date(demoNow()).getTime() + min * 60_000); save(db); }
+export function resetMock() { try { localStorage.removeItem(KEY); } catch {} memory = null; setClock(new Date(NOW).getTime()); }
 
 const mock: CmmsApi = {
-  async listWorkOrders() { return load(); },
-  async createBreakdown(i) {
-    const list = load();
-    const n = Math.max(0, ...list.filter((w) => w.type === "BM").map((w) => parseInt(w.no.split("-")[2], 10))) + 1;
-    const wo: WorkOrder = {
-      id: `BM-202611-${String(n).padStart(4, "0")}`, no: `BM-202611-${String(n).padStart(4, "0")}`, type: "BM", assetId: i.assetId,
-      title: i.symptom, symptom: i.symptom, priority: i.safetyRisk ? "P1" : "P3", status: "Submitted", reporter: i.reporter,
-      reportedAt: nowIso(), stoppedAt: i.stoppedAt, machineCondition: i.machineCondition, safetyRisk: i.safetyRisk,
-      events: [{ at: nowIso(), status: "Submitted", actor: i.reporter }], parts: [], laborHours: [],
-    };
-    list.unshift(wo); save(); return wo;
-  },
-  async transition(id, to, actor, note) {
-    const wo = load().find((w) => w.id === id)!;
-    const at = nowIso();
-    wo.status = to; wo.events.push({ at, status: to, actor, note });
-    if (to === "Acknowledged") wo.acknowledgedAt = at;
-    if (to === "OnSite") wo.arrivedAt = at;
-    if (to === "Restored") wo.restoredAt = at;
-    if (to === "Assigned" && !wo.lead) wo.lead = "u2";
-    save(); return wo;
-  },
-  async setPriority(id, p, actor) {
-    const wo = load().find((w) => w.id === id)!;
-    wo.events.push({ at: nowIso(), status: wo.status, actor, note: `เปลี่ยน Priority ${wo.priority} → ${p}` });
-    wo.priority = p; save(); return wo;
-  },
+  async getState() { const db = load(); const next = runSlaAlerts(db, demoNow()); if (next !== db) save(next); return next; },
+  async run(cmd, actor) { const { db, id } = execute(load(), cmd, actor, demoNow()); save(db); return id; },
 };
 
-// Placeholder for the real backend: same interface, backed by Go Fiber REST (/api/v1/work-orders ...).
+// Placeholder for the real backend: each command maps to one REST endpoint (docs/BACKEND_PLAN.md §7).
 const http: CmmsApi = {
-  async listWorkOrders() { throw new Error("HTTP mode not implemented yet (Release 1 backend)"); },
-  async createBreakdown() { throw new Error("not implemented"); },
-  async transition() { throw new Error("not implemented"); },
-  async setPriority() { throw new Error("not implemented"); },
+  async getState() { throw new Error("HTTP mode not implemented yet (Release 1 backend)"); },
+  async run() { throw new Error("not implemented"); },
 };
 
 export const api: CmmsApi = process.env.NEXT_PUBLIC_API_MODE === "http" ? http : mock;

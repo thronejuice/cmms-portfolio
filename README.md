@@ -15,11 +15,16 @@ A portfolio project: a Computerized Maintenance Management System (CMMS) built a
 
 ## What the demo shows
 
-- **BM workflow** with role-gated transitions: report → triage → assign → acknowledge → on site → diagnose → repair → test → *production confirms Restored* → supervisor approves close (reopen supported).
+- **BM workflow** with role-gated transitions: report → triage → assign → acknowledge → on site → diagnose → repair → test → *production confirms Restored* → supervisor approves close. Failed tests go back to the same technician; reopen, cancel and duplicate are supported.
+- **Urgent jobs do not wait for triage:** an on-duty technician can take a stopped-machine or safety job, and the supervisor triages afterwards.
+- **Repair records:** failure category, root cause, action, labour by technician, parts and photos. Closing is blocked until they are complete; an unknown cause on P1/P2 needs manager approval.
+- **Acting supervisors** for a time window, recorded as "on behalf of". Nobody can confirm or close their own repair.
+- **In-app notifications** for new work, SLA thresholds and hand-offs, plus an **audit log**.
 - **SLA engine** (Response / Arrival / Restoration) with 50 % / 80 % / breach states, escalation targets, and a mandatory breach reason before closing. Restoration runs from machine stop until production confirms, and keeps running during *Waiting for Parts/Production*.
 - Mobile-first quick report form with QR simulation, symptom templates and a local draft (no offline submission).
-- Dashboard per role, KPI page (MTTR, MTBF, SLA compliance, Pareto), assets with history, PM, checklists, meters, parts (low-stock alert), purchase orders, vendors, costs, files, locations, users, SLA settings.
-- Role switcher in the header — walk the whole flow as operator → supervisor → technician → production supervisor.
+- Dashboard per role, and a KPI page (MTTR, MTBF, SLA compliance, repeat failures, Pareto) computed from the work orders, with filters and CSV export.
+- Read-only previews of the other modules: assets with history, PM, checklists, meters, parts (low-stock alert), purchase orders, vendors, costs, files, locations, users, SLA settings.
+- User switcher in the header to walk the whole flow, and a **+15 min** button to watch the SLA clock and alerts move.
 
 ## Run it
 
@@ -27,6 +32,7 @@ A portfolio project: a Computerized Maintenance Management System (CMMS) built a
 cd web
 npm install
 npm run dev          # http://localhost:3000
+npm test             # business-rule tests
 ```
 
 or with Docker:
@@ -35,7 +41,7 @@ or with Docker:
 docker compose up --build
 ```
 
-Data lives in the browser (`localStorage`). The API layer (`web/src/lib/api.ts`) exposes a `CmmsApi` interface; set `NEXT_PUBLIC_API_MODE=http` once the Go API exists.
+Data lives in one browser (`localStorage`), so a job reported on one device does not appear on another. The API layer (`web/src/lib/api.ts`) exposes a `CmmsApi` interface; set `NEXT_PUBLIC_API_MODE=http` once the Go API exists.
 
 ## Screenshots
 
@@ -44,9 +50,11 @@ Data lives in the browser (`localStorage`). The API layer (`web/src/lib/api.ts`)
 | ![dashboard](docs/screenshots/02-dashboard.png) | ![work order](docs/screenshots/06-bm-sla.png) |
 | Triage | Mobile report |
 | ![triage](docs/screenshots/04-triage.png) | ![mobile](docs/screenshots/07-mobile-report.png) |
+| KPIs from work orders | Repair record |
+| ![kpi](docs/screenshots/08-kpi.png) | ![repair](docs/screenshots/05-work-order.png) |
 
 ## Design notes
 
-- Workflow transitions are a single table (`web/src/lib/workflow.ts`); the Go backend must enforce the same table, never a free-form status update.
+- Business rules are pure, unit-tested functions (`web/src/lib/engine.ts`) over a single transition table (`web/src/lib/workflow.ts`); the Go backend must enforce the same table, never a free-form status update.
 - SLA rules live in one place (`web/src/lib/sla.ts`) and mirror the planned `maintenance_sla_configs` table, with versioning so changing a target never affects open work orders.
 - Safety (LOTO/permits) is intentionally a placeholder: the app records, it never asserts a machine is safe.

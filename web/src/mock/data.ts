@@ -1,5 +1,6 @@
 // ALL DATA BELOW IS FICTIONAL (Demo Auto Parts Co.). No real company, people, assets or figures.
-import type { Asset, User, WoEvent, WoStatus, WorkOrder, Priority } from "@/lib/types";
+import type { Asset, Db, Period, Priority, User, WoEvent, WoStatus, WorkLog, WorkOrder } from "@/lib/types";
+import { slaFor } from "@/lib/sla";
 
 export const NOW = "2026-11-23T10:00:00+07:00";
 export const COMPANY = "Demo Auto Parts Co.";
@@ -12,88 +13,128 @@ export const USERS: User[] = [
   { id: "u5", name: "ปราณี มั่นคง", role: "manager", employeeCode: "M4001" },
   { id: "u6", name: "อนุชา เรืองศรี", role: "prod_supervisor", employeeCode: "P3001" },
   { id: "u7", name: "ผู้ดูแลระบบ", role: "admin", employeeCode: "A0001" },
+  { id: "u8", name: "มานี ตรวจดี", role: "viewer", employeeCode: "Q5001" },
 ];
 export const userName = (id?: string) => USERS.find((u) => u.id === id)?.name ?? id ?? "-";
 
 export const LINES = ["LN-01 ปั๊มขึ้นรูป", "LN-02 เชื่อม", "LN-03 CNC", "LN-04 ฉีดพลาสติก", "LN-05 ประกอบ"];
 
-const A = (n: number, code: string, name: string, line: string, c: "A" | "B" | "C", status: Asset["status"], mf: string, model: string, y: string): Asset =>
-  ({ id: `a${n}`, code, name, line, area: "AREA-1", criticality: c, status, manufacturer: mf, model, installed: y });
+const A = (n: number, code: string, name: string, line: string, c: "A" | "B" | "C", mf: string, model: string, y: string): Asset =>
+  ({ id: `a${n}`, code, name, line, area: "AREA-1", criticality: c, manufacturer: mf, model, installed: y });
 export const ASSETS: Asset[] = [
-  A(1, "DAP-A1-LN01-0001", "เครื่องปั๊ม 250T #1", LINES[0], "A", "stopped", "Acme Press", "AP-250", "2019-03-01"),
-  A(2, "DAP-A1-LN01-0002", "เครื่องปั๊ม 160T #2", LINES[0], "B", "running", "Acme Press", "AP-160", "2020-06-15"),
-  A(3, "DAP-A1-LN02-0001", "หุ่นยนต์เชื่อม R1", LINES[1], "A", "running", "RoboWeld", "RW-6", "2021-01-10"),
-  A(4, "DAP-A1-LN02-0002", "หุ่นยนต์เชื่อม R2", LINES[1], "A", "maintenance", "RoboWeld", "RW-6", "2021-01-10"),
-  A(5, "DAP-A1-LN03-0001", "CNC Lathe #1", LINES[2], "B", "running", "Nordic CNC", "NL-300", "2018-09-20"),
-  A(6, "DAP-A1-LN03-0002", "CNC Mill #2", LINES[2], "B", "running", "Nordic CNC", "NM-500", "2018-09-20"),
-  A(7, "DAP-A1-LN04-0001", "เครื่องฉีดพลาสติก 350T", LINES[3], "A", "running", "PlastoJet", "PJ-350", "2022-02-02"),
-  A(8, "DAP-A1-LN04-0002", "Chiller หล่อเย็น", LINES[3], "B", "running", "CoolTech", "CT-40", "2022-02-02"),
-  A(9, "DAP-A1-LN05-0001", "สายพานลำเลียงประกอบ", LINES[4], "C", "running", "ConveyX", "CX-12", "2020-11-11"),
-  A(10, "DAP-A1-LN05-0002", "Air Compressor 37kW", LINES[4], "A", "running", "AirPro", "AP-37", "2017-05-05"),
+  A(1, "DAP-A1-LN01-0001", "เครื่องปั๊ม 250T #1", LINES[0], "A", "Acme Press", "AP-250", "2019-03-01"),
+  A(2, "DAP-A1-LN01-0002", "เครื่องปั๊ม 160T #2", LINES[0], "B", "Acme Press", "AP-160", "2020-06-15"),
+  A(3, "DAP-A1-LN02-0001", "หุ่นยนต์เชื่อม R1", LINES[1], "A", "RoboWeld", "RW-6", "2021-01-10"),
+  A(4, "DAP-A1-LN02-0002", "หุ่นยนต์เชื่อม R2", LINES[1], "A", "RoboWeld", "RW-6", "2021-01-10"),
+  A(5, "DAP-A1-LN03-0001", "CNC Lathe #1", LINES[2], "B", "Nordic CNC", "NL-300", "2018-09-20"),
+  A(6, "DAP-A1-LN03-0002", "CNC Mill #2", LINES[2], "B", "Nordic CNC", "NM-500", "2018-09-20"),
+  A(7, "DAP-A1-LN04-0001", "เครื่องฉีดพลาสติก 350T", LINES[3], "A", "PlastoJet", "PJ-350", "2022-02-02"),
+  A(8, "DAP-A1-LN04-0002", "Chiller หล่อเย็น", LINES[3], "B", "CoolTech", "CT-40", "2022-02-02"),
+  A(9, "DAP-A1-LN05-0001", "สายพานลำเลียงประกอบ", LINES[4], "C", "ConveyX", "CX-12", "2020-11-11"),
+  A(10, "DAP-A1-LN05-0002", "Air Compressor 37kW", LINES[4], "A", "AirPro", "AP-37", "2017-05-05"),
 ];
 export const assetById = (id: string) => ASSETS.find((a) => a.id === id);
 
 const t = (d: string, hm: string) => `${d}T${hm}:00+07:00`;
+const plus = (iso: string, m: number) => new Date(new Date(iso).getTime() + m * 60000).toISOString();
 const ev = (at: string, status: WoStatus, actor: string, note?: string): WoEvent => ({ at, status, actor, note });
+const log = (user: string, activity: string, start: string, end: string): WorkLog => ({ id: `${user}-${start}`, user, activity, start, end });
 
-const base = (o: Partial<WorkOrder> & Pick<WorkOrder, "no" | "assetId" | "title" | "priority" | "status" | "reportedAt">): WorkOrder => ({
-  id: o.no, type: "BM", symptom: o.title, reporter: "u1", machineCondition: "stopped", safetyRisk: false,
-  events: [], parts: [], laborHours: [], ...o,
-});
+/** `stoppedAt` / `restoredAt` are expanded into the downtime and Restoration periods. */
+const base = ({ stoppedAt, ...o }: Partial<WorkOrder> & Pick<WorkOrder, "no" | "assetId" | "title" | "priority" | "status" | "reportedAt"> & { stoppedAt?: string }): WorkOrder => {
+  const period = (start: string): Period[] => [{ start, end: o.restoredAt }];
+  return {
+    id: o.no, type: "BM", symptom: o.title, reporter: "u1", machineCondition: "stopped", safetyRisk: false, members: [], detectedAt: stoppedAt ?? o.reportedAt,
+    downtimes: stoppedAt ? period(stoppedAt) : [], restoration: (o.type ?? "BM") === "BM" ? period(stoppedAt ?? o.reportedAt) : [],
+    events: [], parts: [], workLogs: [], attachments: [], ...o,
+  };
+};
 
-export const WORK_ORDERS: WorkOrder[] = [
-  base({ no: "BM-202611-0012", assetId: "a1", title: "ปั๊มหยุดกลางจังหวะ มีเสียงดังผิดปกติ", priority: "P1", status: "Repairing",
-    reportedAt: t("2026-11-23", "08:40"), stoppedAt: t("2026-11-23", "08:35"), acknowledgedAt: t("2026-11-23", "08:43"),
-    arrivedAt: t("2026-11-23", "08:52"), lead: "u2", failureCategory: "Mechanical",
-    events: [ev(t("2026-11-23", "08:40"), "Submitted", "u1"), ev(t("2026-11-23", "08:42"), "UnderTriage", "u4"),
-      ev(t("2026-11-23", "08:42"), "Assigned", "u4", "มอบหมาย วิภา"), ev(t("2026-11-23", "08:43"), "Acknowledged", "u2"),
-      ev(t("2026-11-23", "08:52"), "OnSite", "u2"), ev(t("2026-11-23", "09:05"), "Diagnosing", "u2", "สงสัย clutch/brake"),
-      ev(t("2026-11-23", "09:30"), "Repairing", "u2")], laborHours: [{ user: "u2", hours: 1.2 }] }),
-  base({ no: "BM-202611-0013", assetId: "a4", title: "หุ่นยนต์เชื่อม R2 error E-204 สายเชื่อมไม่ป้อน", priority: "P2", status: "WaitingParts",
-    reportedAt: t("2026-11-23", "07:10"), stoppedAt: t("2026-11-23", "07:05"), acknowledgedAt: t("2026-11-23", "07:18"),
-    arrivedAt: t("2026-11-23", "07:35"), lead: "u3", failureCategory: "Electrical",
+const D23 = "2026-11-23", D22 = "2026-11-22", D20 = "2026-11-20";
+const CURRENT: WorkOrder[] = [
+  base({ no: "BM-202611-0014", assetId: "a10", title: "คอมเพรสเซอร์ความดันตก เสียงผิดปกติ", priority: "P3", status: "Submitted",
+    reportedAt: t(D23, "09:48"), machineCondition: "degraded", events: [ev(t(D23, "09:48"), "Submitted", "u1")] }),
+  base({ no: "BM-202611-0013", assetId: "a1", title: "ปั๊มหยุดกลางจังหวะ มีเสียงดังผิดปกติ", priority: "P1", status: "Repairing",
+    reportedAt: t(D23, "09:20"), stoppedAt: t(D23, "09:15"), acknowledgedAt: t(D23, "09:24"), arrivedAt: t(D23, "09:29"), triagedAt: t(D23, "09:22"), lead: "u2", failureCategory: "Mechanical",
+    impactNote: "ไลน์ปั๊มหยุดทั้งไลน์", affectedQty: 120, diagnosis: "สงสัย clutch/brake",
+    events: [ev(t(D23, "09:20"), "Submitted", "u1"), ev(t(D23, "09:21"), "UnderTriage", "u4"), ev(t(D23, "09:22"), "Assigned", "u4", "มอบหมาย วิภา ศรีสุข"),
+      ev(t(D23, "09:24"), "Acknowledged", "u2"), ev(t(D23, "09:29"), "OnSite", "u2"), ev(t(D23, "09:31"), "Diagnosing", "u2"), ev(t(D23, "09:45"), "Repairing", "u2")],
+    workLogs: [log("u2", "วิเคราะห์ clutch/brake", t(D23, "09:31"), t(D23, "09:45"))] }),
+  base({ no: "BM-202611-0012", assetId: "a4", title: "หุ่นยนต์เชื่อม R2 error E-204 สายเชื่อมไม่ป้อน", priority: "P2", status: "WaitingParts",
+    reportedAt: t(D23, "07:10"), stoppedAt: t(D23, "07:05"), acknowledgedAt: t(D23, "07:18"), arrivedAt: t(D23, "07:35"), triagedAt: t(D23, "07:14"), lead: "u3", failureCategory: "Electrical",
     parts: [{ code: "WF-MOT-01", name: "มอเตอร์ป้อนลวดเชื่อม", qty: 1, unit: "ชิ้น" }],
-    events: [ev(t("2026-11-23", "07:10"), "Submitted", "u1"), ev(t("2026-11-23", "07:12"), "Assigned", "u4"),
-      ev(t("2026-11-23", "07:18"), "Acknowledged", "u3"), ev(t("2026-11-23", "07:35"), "OnSite", "u3"),
-      ev(t("2026-11-23", "08:10"), "WaitingParts", "u3", "มอเตอร์ป้อนลวดเสีย รออะไหล่จากคลัง")] }),
-  base({ no: "BM-202611-0014", assetId: "a10", title: "คอมเพรสเซอร์ความดันตก เสียงผิดปกติ", priority: "P2", status: "Submitted",
-    reportedAt: t("2026-11-23", "09:48"), stoppedAt: undefined, machineCondition: "degraded", reporter: "u1",
-    events: [ev(t("2026-11-23", "09:48"), "Submitted", "u1")] }),
+    events: [ev(t(D23, "07:10"), "Submitted", "u1"), ev(t(D23, "07:12"), "UnderTriage", "u4"), ev(t(D23, "07:14"), "Assigned", "u4", "มอบหมาย ณัฐ พรหมมา"),
+      ev(t(D23, "07:18"), "Acknowledged", "u3"), ev(t(D23, "07:35"), "OnSite", "u3"), ev(t(D23, "07:38"), "Diagnosing", "u3"),
+      ev(t(D23, "08:10"), "WaitingParts", "u3", "มอเตอร์ป้อนลวดเสีย รออะไหล่จากคลัง")] }),
   base({ no: "BM-202611-0011", assetId: "a7", title: "เครื่องฉีดอุณหภูมิ barrel สูงเกิน", priority: "P3", status: "Testing",
-    reportedAt: t("2026-11-23", "06:00"), stoppedAt: t("2026-11-23", "05:58"), acknowledgedAt: t("2026-11-23", "06:20"),
-    arrivedAt: t("2026-11-23", "06:50"), lead: "u3", failureCategory: "Control/PLC", rootCause: "Sensor drift", repairAction: "Replace",
-    events: [ev(t("2026-11-23", "06:00"), "Submitted", "u1"), ev(t("2026-11-23", "06:20"), "Acknowledged", "u3"),
-      ev(t("2026-11-23", "06:50"), "OnSite", "u3"), ev(t("2026-11-23", "08:40"), "Testing", "u3", "เปลี่ยน thermocouple แล้ว")],
-    parts: [{ code: "TC-K-02", name: "Thermocouple type K", qty: 1, unit: "ชิ้น" }], laborHours: [{ user: "u3", hours: 2.4 }] }),
+    reportedAt: t(D23, "06:40"), stoppedAt: t(D23, "06:38"), acknowledgedAt: t(D23, "06:55"), arrivedAt: t(D23, "07:20"), triagedAt: t(D23, "06:50"), lead: "u3", failureCategory: "Control/PLC", rootCause: "Sensor drift", repairAction: "Replace",
+    events: [ev(t(D23, "06:40"), "Submitted", "u1"), ev(t(D23, "06:45"), "UnderTriage", "u4"), ev(t(D23, "06:50"), "Assigned", "u4", "มอบหมาย ณัฐ พรหมมา"), ev(t(D23, "06:55"), "Acknowledged", "u3"),
+      ev(t(D23, "07:20"), "OnSite", "u3"), ev(t(D23, "08:12"), "Diagnosing", "u3"), ev(t(D23, "08:30"), "Repairing", "u3"), ev(t(D23, "09:40"), "Testing", "u3", "เปลี่ยน thermocouple แล้ว")],
+    parts: [{ code: "TC-K-02", name: "Thermocouple type K", qty: 1, unit: "ชิ้น" }], workLogs: [log("u3", "เปลี่ยน thermocouple", t(D23, "08:30"), t(D23, "09:40"))] }),
   base({ no: "BM-202611-0010", assetId: "a9", title: "สายพานลำเลียงสะดุด", priority: "P4", status: "Restored",
-    reportedAt: t("2026-11-22", "14:00"), stoppedAt: t("2026-11-22", "13:55"), acknowledgedAt: t("2026-11-22", "14:50"),
-    arrivedAt: t("2026-11-22", "16:00"), restoredAt: t("2026-11-22", "17:30"), lead: "u2", failureCategory: "Mechanical",
-    rootCause: "Wear", repairAction: "Adjust",
-    events: [ev(t("2026-11-22", "14:00"), "Submitted", "u1"), ev(t("2026-11-22", "17:30"), "Restored", "u6")] }),
+    reportedAt: t(D22, "14:00"), stoppedAt: t(D22, "13:55"), acknowledgedAt: t(D22, "14:50"), arrivedAt: t(D22, "16:00"), restoredAt: t(D22, "17:30"), triagedAt: t(D22, "14:20"), lead: "u2",
+    failureCategory: "Mechanical", rootCause: "Wear", repairAction: "Adjust",
+    events: [ev(t(D22, "14:00"), "Submitted", "u1"), ev(t(D22, "14:10"), "UnderTriage", "u4"), ev(t(D22, "14:20"), "Assigned", "u4", "มอบหมาย วิภา ศรีสุข"), ev(t(D22, "14:50"), "Acknowledged", "u2"),
+      ev(t(D22, "16:00"), "OnSite", "u2"), ev(t(D22, "16:05"), "Diagnosing", "u2"), ev(t(D22, "16:20"), "Repairing", "u2"), ev(t(D22, "17:10"), "Testing", "u2"), ev(t(D22, "17:30"), "Restored", "u6")],
+    workLogs: [log("u2", "ปรับความตึงสายพาน", t(D22, "16:20"), t(D22, "17:10"))] }),
   base({ no: "BM-202611-0009", assetId: "a2", title: "เซนเซอร์ตำแหน่งแท่นปั๊มอ่านค่าเพี้ยน", priority: "P3", status: "Closed",
-    reportedAt: t("2026-11-20", "10:00"), stoppedAt: t("2026-11-20", "09:50"), acknowledgedAt: t("2026-11-20", "10:10"),
-    arrivedAt: t("2026-11-20", "10:40"), restoredAt: t("2026-11-20", "16:30"), lead: "u3", failureCategory: "Sensor",
-    rootCause: "Contamination", repairAction: "Clean", breachReason: "รอผู้เชี่ยวชาญจากผู้ผลิตตรวจสอบ",
-    events: [ev(t("2026-11-20", "10:00"), "Submitted", "u1"), ev(t("2026-11-20", "17:00"), "Closed", "u4")] }),
+    reportedAt: t(D20, "10:00"), stoppedAt: t(D20, "09:50"), acknowledgedAt: t(D20, "10:10"), arrivedAt: t(D20, "10:40"), restoredAt: t(D20, "16:30"), closedAt: t(D20, "17:00"), triagedAt: t(D20, "10:05"), lead: "u3",
+    failureCategory: "Sensor", rootCause: "Contamination", repairAction: "Clean", breachReason: "รอผู้เชี่ยวชาญ",
+    events: [ev(t(D20, "10:00"), "Submitted", "u1"), ev(t(D20, "10:03"), "UnderTriage", "u4"), ev(t(D20, "10:05"), "Assigned", "u4", "มอบหมาย ณัฐ พรหมมา"), ev(t(D20, "10:10"), "Acknowledged", "u3"),
+      ev(t(D20, "10:40"), "OnSite", "u3"), ev(t(D20, "10:45"), "Diagnosing", "u3"), ev(t(D20, "11:30"), "Repairing", "u3"), ev(t(D20, "11:40"), "WaitingProduction", "u3", "รอช่วงหยุดไลน์เพื่อถอดฝาครอบ"),
+      ev(t(D20, "15:10"), "Repairing", "u3"), ev(t(D20, "16:05"), "Testing", "u3"), ev(t(D20, "16:30"), "Restored", "u6"), ev(t(D20, "17:00"), "Closed", "u4", "สาเหตุเกิน SLA: รอผู้เชี่ยวชาญ")] }),
   base({ no: "PM-202611-0031", type: "PM", assetId: "a5", title: "PM รายเดือน CNC Lathe #1 (หล่อลื่น/ตรวจแกนหมุน)", priority: "P3",
-    status: "Assigned", reportedAt: t("2026-11-23", "08:00"), lead: "u2", events: [ev(t("2026-11-23", "08:00"), "Assigned", "u4")] }),
+    status: "Assigned", reportedAt: t(D23, "08:00"), lead: "u2", events: [ev(t(D23, "08:00"), "Assigned", "u4")] }),
   base({ no: "IN-202611-0004", type: "Inspection", assetId: "a8", title: "ตรวจเช็ก Chiller ประจำสัปดาห์", priority: "P4",
-    status: "Closed", reportedAt: t("2026-11-21", "09:00"), lead: "u3", events: [ev(t("2026-11-21", "11:00"), "Closed", "u3")] }),
+    status: "Closed", reportedAt: t("2026-11-21", "09:00"), lead: "u3", events: [ev(t("2026-11-21", "11:00"), "Closed", "u4")] }),
 ];
 
-// Deterministic 30-day history for charts (fictional).
+// Deterministic closed history, so every KPI and chart is computed from real (fictional) work orders.
+export const SLA_BREACH_REASONS = ["รออะไหล่", "รอผู้เชี่ยวชาญ", "รอผู้รับเหมา", "รอฝ่ายผลิตปล่อยเครื่อง", "อื่น ๆ"];
 function rng(seed: number) { let s = seed; return () => ((s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296); }
 const r = rng(42);
-export const DAILY = Array.from({ length: 30 }, (_, i) => {
-  const d = new Date("2026-10-25T00:00:00+07:00"); d.setDate(d.getDate() + i);
-  return { date: `${d.getDate()}/${d.getMonth() + 1}`, breakdowns: Math.round(1 + r() * 5), downtime: Math.round(20 + r() * 180) };
-});
-export const PARETO = [
-  { name: "Mechanical", count: 24 }, { name: "Electrical", count: 17 }, { name: "Pneumatic", count: 9 },
-  { name: "Control/PLC", count: 7 }, { name: "Sensor", count: 6 }, { name: "Hydraulic", count: 4 }, { name: "Other", count: 2 },
+type Row = [day: string, hm: string, asset: string, title: string, p: Priority, category: string, cause: string, action: string];
+const HISTORY: Row[] = [
+  ["2026-10-25", "09:12", "a1", "แรงดันลมคลัตช์ตก", "P2", "Pneumatic", "Wear", "Replace"],
+  ["2026-10-25", "22:40", "a3", "หุ่นยนต์เชื่อมหยุดกลางรอบ", "P2", "Electrical", "Electrical fault", "Reset"],
+  ["2026-10-26", "13:05", "a7", "น้ำมันไฮดรอลิกรั่ว", "P2", "Hydraulic", "Wear", "Replace"],
+  ["2026-10-28", "06:30", "a9", "สายพานหลุดแนว", "P4", "Mechanical", "Misalignment", "Adjust"],
+  ["2026-10-28", "15:20", "a5", "แกนหมุนร้อน", "P3", "Mechanical", "Lubrication", "Lubricate"],
+  ["2026-10-30", "10:45", "a10", "แรงดันลมต่ำ", "P1", "Pneumatic", "Contamination", "Clean"],
+  ["2026-10-31", "02:15", "a4", "สายเชื่อมติด", "P2", "Mechanical", "Contamination", "Clean"],
+  ["2026-11-01", "08:50", "a1", "เสียงดังที่เบรก", "P2", "Mechanical", "Wear", "Adjust"],
+  ["2026-11-03", "19:10", "a6", "Error แกน Z", "P3", "Control/PLC", "Electrical fault", "Reset"],
+  ["2026-11-05", "11:25", "a8", "อุณหภูมิน้ำสูง", "P3", "Utility", "Contamination", "Clean"],
+  ["2026-11-06", "23:55", "a1", "เบรกลื่น", "P1", "Mechanical", "Wear", "Replace"],
+  ["2026-11-09", "14:35", "a3", "สายสัญญาณขาดเป็นช่วง", "P2", "Electrical", "Wear", "Replace"],
+  ["2026-11-12", "07:40", "a7", "ฮีตเตอร์ไม่ทำงาน", "P2", "Electrical", "Overload", "Replace"],
+  ["2026-11-15", "16:05", "a2", "เซนเซอร์ไม่ตอบสนอง", "P3", "Sensor", "Contamination", "Clean"],
+  ["2026-11-17", "09:30", "a9", "ลูกปืนสายพานเสียงดัง", "P4", "Mechanical", "Lubrication", "Lubricate"],
 ];
-export const DOWNTIME_BY_LINE = LINES.map((l, i) => ({ line: l.split(" ")[0], hours: [38, 22, 15, 27, 9][i] }));
-export const KPI = { mttrMin: 94, mtbfHours: 156, repeatRate: 8.4, response: 93, arrival: 88, restoration: 81, breaches: 7, avgResponse: 11, avgRestoration: 118 };
+const seqByMonth: Record<string, number> = {};
+const CLOSED: WorkOrder[] = HISTORY.map(([day, hm, assetId, title, priority, failureCategory, rootCause, repairAction], i) => {
+  const month = day.slice(0, 7).replace("-", ""); const no = `BM-${month}-${String((seqByMonth[month] = (seqByMonth[month] ?? 0) + 1)).padStart(4, "0")}`;
+  const cfg = slaFor(priority); const lead = ["Electrical", "Control/PLC", "Sensor"].includes(failureCategory) ? "u3" : "u2";
+  const reportedAt = t(day, hm); const stoppedAt = plus(reportedAt, -Math.round(2 + r() * 8));
+  const ack = Math.round(cfg.response * (0.4 + r() * 0.7)); const arrive = ack + Math.round((cfg.arrival - cfg.response) * (0.3 + r() * 0.8));
+  const total = Math.max(arrive + 20, Math.round(cfg.restoration * (0.45 + r() * 0.65))); const work = total - arrive;
+  const at = (m: number) => plus(reportedAt, m);
+  const diag = arrive + 2, repair = arrive + Math.round(work * 0.3), test = arrive + Math.round(work * 0.88);
+  const late = ack > cfg.response || arrive > cfg.arrival || (new Date(at(total)).getTime() - new Date(stoppedAt).getTime()) / 60000 > cfg.restoration;
+  const breachReason = late ? SLA_BREACH_REASONS[i % 4] : undefined;
+  return base({ no, assetId, title, priority, status: "Closed", failureCategory, rootCause, repairAction, lead, reportedAt, stoppedAt, breachReason,
+    triagedAt: reportedAt, acknowledgedAt: at(ack), arrivedAt: at(arrive), restoredAt: at(total), closedAt: at(total + 30),
+    events: [ev(reportedAt, "Submitted", "u1"), ev(at(ack), "Acknowledged", lead), ev(at(arrive), "OnSite", lead), ev(at(diag), "Diagnosing", lead), ev(at(repair), "Repairing", lead),
+      ev(at(test), "Testing", lead), ev(at(total), "Restored", "u6"), ev(at(total + 30), "Closed", "u4", breachReason && `สาเหตุเกิน SLA: ${breachReason}`)],
+    workLogs: [log(lead, repairAction, at(diag), at(test))] });
+}).reverse();
+
+export const WORK_ORDERS: WorkOrder[] = [...CURRENT, ...CLOSED];
+export const seedDb = (): Db => structuredClone({ workOrders: WORK_ORDERS, onDuty: ["u2", "u3"], actings: [], notifications: [], audit: [], slaSent: [], clock: NOW, seq: 0 });
+
+export const FAILURE_CATEGORIES = ["Mechanical", "Electrical", "Pneumatic", "Hydraulic", "Control/PLC", "Sensor", "Software", "Utility", "Other"];
+export const ROOT_CAUSES = ["Wear", "Lubrication", "Misalignment", "Overload", "Contamination", "Operator error", "Electrical fault", "Sensor drift", "Design issue"];
+export const REPAIR_ACTIONS = ["Replace", "Adjust", "Clean", "Lubricate", "Weld", "Reprogram", "Reset", "Inspect", "Other"];
 
 export const PARTS = [
   { code: "BRG-6205", name: "ตลับลูกปืน 6205", stock: 12, min: 10, unit: "ชิ้น", cost: 120, loc: "คลัง A-01" },
@@ -136,6 +177,4 @@ export const FILES = [
 export const LOCATIONS = [
   { name: "AREA-1 (โรงงานสมมติ)", children: LINES },
 ];
-export const SLA_BREACH_REASONS = ["รออะไหล่", "รอผู้เชี่ยวชาญ", "รอผู้รับเหมา", "รอฝ่ายผลิตปล่อยเครื่อง", "อื่น ๆ"];
 export const SYMPTOM_TEMPLATES = ["เครื่องหยุดทำงาน", "เสียงดังผิดปกติ", "ความร้อนสูง", "น้ำมัน/ลมรั่ว", "Error บนหน้าจอ", "ผลิตภัณฑ์ไม่ได้คุณภาพ"];
-export type { Priority };

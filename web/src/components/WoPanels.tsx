@@ -1,0 +1,176 @@
+"use client";
+import { useState } from "react";
+import { useApp } from "./AppProvider";
+import { Btn, Card, Field, Pick, fileCls, inputCls } from "./ui";
+import { FAILURE_CATEGORIES, PARTS, REPAIR_ACTIONS, ROOT_CAUSES, SLA_BREACH_REASONS, USERS, assetById, userName } from "@/mock/data";
+import { MAX_ATTACHMENTS, UNKNOWN_CAUSE, availableMoves, canAssign, canRecord, closeBlockers, isCrew, needsManagerException, authorityFor } from "@/lib/engine";
+import { isActive, isVoid, type Transition } from "@/lib/workflow";
+import { fmtMin, isBreached, minsBetween } from "@/lib/sla";
+import { addMin, fmtDateTime, fromInput, toInput } from "@/lib/time";
+import { readPhoto } from "@/lib/photo";
+import type { AttachmentKind, Priority, WorkOrder } from "@/lib/types";
+
+const TECHS = USERS.filter((u) => u.role === "technician");
+type P = { wo: WorkOrder };
+
+export function ActionPanel({ wo }: P) {
+  const { user, db, now, act, wos } = useApp();
+  const [open, setOpen] = useState<Transition | null>(null); const [reason, setReason] = useState(""); const [dup, setDup] = useState(""); const [stopped, setStopped] = useState(true);
+  const [breach, setBreach] = useState(""); const [unknown, setUnknown] = useState("");
+  const moves = availableMoves(db, wo, user!.id, now); const close = moves.find((m) => m.to === "Closed");
+  const late = wo.type === "BM" && isBreached(wo, now); const blockers = closeBlockers(wo, now, { breachReason: breach, unknownCauseReason: unknown });
+  const askUnknown = wo.rootCause === UNKNOWN_CAUSE && !needsManagerException(wo);
+  const canApprove = wo.status === "Restored" && needsManagerException(wo) && !wo.exceptionApprovedBy && authorityFor(db, user!.id, now, ["manager"]);
+  const start = (t: Transition) => { setReason(""); setDup(""); setStopped(true); if (t.reason || t.to === "Duplicate") setOpen(t); else run(t); };
+  const run = async (t: Transition) => { if (await act({ type: "transition", id: wo.id, to: t.to, reason, duplicateOf: dup, machineStopped: stopped, breachReason: breach, unknownCauseReason: unknown })) setOpen(null); };
+  const current = open && moves.some((m) => m.to === open.to) ? open : null;
+  const assignable = canAssign(db, wo, user!.id, now);
+
+  return (
+    <Card title="การดำเนินการ">
+      {moves.length > 0 && <div className="flex flex-wrap gap-2">{moves.map((t) => (
+        <Btn key={t.to} variant={t.secondary ? "ghost" : "primary"} disabled={t.to === "Closed" && blockers.length > 0} onClick={() => start(t)}>{t.label}</Btn>))}</div>}
+      {current && (
+        <div className="mt-3 space-y-3 rounded-lg border border-slate-300 bg-slate-50 p-3">
+          {current.to === "Duplicate"
+            ? <Field label="ซ้ำกับใบงาน"><Pick value={dup} onChange={setDup} options={wos.filter((w) => w.id !== wo.id && w.type === "BM" && isActive(w.status)).sort((a, b) => +(b.assetId === wo.assetId) - +(a.assetId === wo.assetId)).map((w) => [w.id, `${w.no} · ${assetById(w.assetId)?.name} · ${w.title}`])} /></Field>
+            : <Field label={`${current.reason} *`}><input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls} /></Field>}
+          {current.to === "Reopened" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={stopped} onChange={(e) => setStopped(e.target.checked)} />เครื่องหยุดอยู่ (เริ่มนับ downtime ใหม่)</label>}
+          <div className="flex gap-2"><Btn disabled={current.to === "Duplicate" ? !dup : !reason.trim()} onClick={() => run(current)}>ยืนยัน: {current.label}</Btn><Btn variant="ghost" onClick={() => setOpen(null)}>ไม่ทำ</Btn></div>
+        </div>)}
+      {close && (blockers.length > 0 || late || askUnknown) && (
+        <div className="mt-3 space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3">
+          {late && <Field label="สาเหตุที่เกิน SLA *"><Pick value={breach} onChange={setBreach} options={SLA_BREACH_REASONS} /></Field>}
+          {askUnknown && <Field label="เหตุผลที่ไม่ทราบสาเหตุราก *"><input value={unknown} onChange={(e) => setUnknown(e.target.value)} className={inputCls} /></Field>}
+          {blockers.length > 0 && <div className="text-sm text-amber-900"><p className="font-medium">ก่อนปิดงานต้อง:</p><ul className="list-inside list-disc">{blockers.map((b) => <li key={b}>{b}</li>)}</ul></div>}
+        </div>)}
+      {canApprove && <ApproveUnknown wo={wo} />}
+      {moves.length === 0 && !assignable && !canApprove && <p className="text-sm text-slate-500">{isVoid(wo.status) || wo.status === "Closed" ? "ใบงานนี้จบแล้ว" : "คุณไม่มีขั้นตอนที่ต้องทำกับใบนี้ตอนนี้ (สลับผู้ใช้ด้านบนเพื่อดูมุมมองอื่น)"}</p>}
+      {assignable && <AssignForm key={`${wo.lead}-${wo.members.join()}`} wo={wo} />}
+    </Card>
+  );
+}
+
+function ApproveUnknown({ wo }: P) {
+  const { act } = useApp(); const [reason, setReason] = useState("");
+  return <div className="mt-3 space-y-3 rounded-lg border border-violet-300 bg-violet-50 p-3"><Field label="อนุมัติให้ปิดโดยไม่ทราบสาเหตุราก: เหตุผล *"><input value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls} /></Field>
+    <Btn disabled={!reason.trim()} onClick={() => act({ type: "approveUnknownCause", id: wo.id, reason }, "อนุมัติแล้ว")}>อนุมัติข้อยกเว้น</Btn></div>;
+}
+
+export function AssignForm({ wo }: P) {
+  const { db, act } = useApp(); const [lead, setLead] = useState(wo.lead ?? ""); const [members, setMembers] = useState(wo.members);
+  const load = (id: string) => db.workOrders.filter((w) => isActive(w.status) && isCrew(w, id)).length;
+  return (
+    <div className="mt-3 space-y-2 border-t pt-3">
+      <Field label={wo.lead ? "เปลี่ยนช่าง" : "มอบหมายช่างหลัก"}><Pick value={lead} onChange={setLead} options={TECHS.map((u) => [u.id, `${u.name} · ${u.team} · ${db.onDuty.includes(u.id) ? "เข้ากะ" : "ออกกะ"} · งานเปิด ${load(u.id)}`])} /></Field>
+      <div className="flex flex-wrap items-center gap-x-4 text-sm"><span className="text-slate-600">ช่างร่วม:</span>{TECHS.filter((u) => u.id !== lead).map((u) => (
+        <label key={u.id} className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" checked={members.includes(u.id)} onChange={(e) => setMembers(e.target.checked ? [...members, u.id] : members.filter((m) => m !== u.id))} />{u.name}</label>))}</div>
+      <Btn disabled={!lead} onClick={() => act({ type: "assign", id: wo.id, lead, members }, "มอบหมายแล้ว")}>{wo.lead ? "บันทึกช่าง" : "มอบหมายช่าง"}</Btn>
+    </div>
+  );
+}
+
+export function TriagePanel({ wo }: P) {
+  const { act } = useApp(); const [p, setP] = useState<string>(wo.priority); const [impact, setImpact] = useState(wo.impactNote ?? ""); const [qty, setQty] = useState(wo.affectedQty?.toString() ?? "");
+  return (
+    <Card title="คัดกรอง (หัวหน้าบำรุง)">
+      <div className="space-y-3">
+        <Field label="Priority" hint="เปลี่ยนแล้วใช้เป้า SLA ของระดับใหม่ นับจากเวลาเดิม"><Pick value={p} onChange={setP} empty={null} options={["P1", "P2", "P3", "P4"]} /></Field>
+        <Field label="ผลกระทบการผลิต"><input value={impact} onChange={(e) => setImpact(e.target.value)} className={inputCls} /></Field>
+        <Field label="จำนวนที่กระทบ (ชิ้น)"><input type="number" min={0} value={qty} onChange={(e) => setQty(e.target.value)} className={inputCls} /></Field>
+        <Btn onClick={() => act({ type: "triage", id: wo.id, priority: p as Priority, impactNote: impact, affectedQty: qty === "" ? undefined : Math.max(0, Number(qty)) }, "บันทึกผลคัดกรองแล้ว")}>{wo.lead && !wo.triagedAt ? "ยืนยันคัดกรองย้อนหลัง" : "บันทึก"}</Btn>
+      </div>
+    </Card>
+  );
+}
+
+export function RepairPanel({ wo }: P) {
+  const { user, db, now, act } = useApp(); const edit = canRecord(db, wo, user!.id, now) && wo.type === "BM";
+  const [cat, setCat] = useState(wo.failureCategory ?? ""); const [cause, setCause] = useState(wo.rootCause ?? ""); const [fix, setFix] = useState(wo.repairAction ?? ""); const [diag, setDiag] = useState(wo.diagnosis ?? "");
+  return (
+    <Card title="ผลวิเคราะห์และการซ่อม">
+      {edit ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field label="ประเภทความเสีย"><Pick value={cat} onChange={setCat} empty="ยังไม่ระบุ" options={FAILURE_CATEGORIES} /></Field>
+          <Field label="สาเหตุราก"><Pick value={cause} onChange={setCause} empty="กำลังตรวจสอบ" options={[...ROOT_CAUSES, UNKNOWN_CAUSE]} /></Field>
+          <Field label="วิธีซ่อม"><Pick value={fix} onChange={setFix} empty="ยังไม่ระบุ" options={REPAIR_ACTIONS} /></Field>
+          <div className="sm:col-span-3"><Field label="สิ่งที่พบ"><textarea rows={2} value={diag} onChange={(e) => setDiag(e.target.value)} className={`${inputCls} py-2`} /></Field></div>
+          <div><Btn onClick={() => act({ type: "classify", id: wo.id, failureCategory: cat, rootCause: cause, repairAction: fix, diagnosis: diag }, "บันทึกผลซ่อมแล้ว")}>บันทึกผลซ่อม</Btn></div>
+        </div>
+      ) : (
+        <dl className="grid grid-cols-2 gap-2 text-sm">{[["ประเภทความเสีย", wo.failureCategory], ["สาเหตุราก", wo.rootCause], ["วิธีซ่อม", wo.repairAction], ["สิ่งที่พบ", wo.diagnosis]].map(([k, v]) => <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd>{v ?? "ยังไม่ระบุ"}</dd></div>)}</dl>)}
+      {wo.unknownCauseReason && <p className="mt-2 text-sm text-slate-600">ปิดโดยไม่ทราบสาเหตุ: {wo.unknownCauseReason}{wo.exceptionApprovedBy && ` (อนุมัติโดย ${userName(wo.exceptionApprovedBy)})`}</p>}
+      <Labor key={[wo.lead, ...wo.members].join()} wo={wo} edit={edit} /><Parts wo={wo} edit={edit} />
+    </Card>
+  );
+}
+
+function Labor({ wo, edit }: P & { edit: boolean }) {
+  const { user, now, act } = useApp(); const crew = [wo.lead, ...wo.members].filter((x): x is string => !!x);
+  const [who, setWho] = useState(crew.includes(user!.id) ? user!.id : crew[0] ?? ""); const [what, setWhat] = useState("");
+  const [from, setFrom] = useState(() => toInput(addMin(now, -30))); const [to, setTo] = useState(() => toInput(now));
+  const total = wo.workLogs.reduce((n, l) => n + minsBetween(l.start, l.end), 0);
+  return (
+    <div className="mt-4 border-t pt-3">
+      <h4 className="mb-2 text-sm font-semibold">แรงงาน {total > 0 && <span className="font-normal text-slate-500">รวม {fmtMin(total)}</span>}</h4>
+      <ul className="space-y-1 text-sm">{wo.workLogs.map((l) => <li key={l.id}>{userName(l.user)} · {l.activity} · <span className="text-slate-500">{fmtDateTime(l.start)} – {fmtDateTime(l.end)} ({fmtMin(minsBetween(l.start, l.end))})</span></li>)}</ul>
+      {wo.workLogs.length === 0 && <p className="text-sm text-slate-500">ยังไม่มีบันทึก</p>}
+      {edit && crew.length > 0 && (
+        <div className="mt-2 grid items-end gap-2 sm:grid-cols-2">
+          <Field label="ช่าง"><Pick value={who} onChange={setWho} empty={null} options={crew.map((c) => [c, userName(c)])} /></Field>
+          <Field label="งานที่ทำ"><input value={what} onChange={(e) => setWhat(e.target.value)} className={inputCls} /></Field>
+          <Field label="เริ่ม"><input type="datetime-local" value={from} onChange={(e) => setFrom(e.target.value)} className={inputCls} /></Field>
+          <Field label="สิ้นสุด"><input type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} className={inputCls} /></Field>
+          <div><Btn variant="ghost" disabled={!what.trim() || !from || !to} onClick={async () => { if (await act({ type: "workLog", id: wo.id, user: who, activity: what, start: fromInput(from), end: fromInput(to) }, "เพิ่มแรงงานแล้ว")) setWhat(""); }}>เพิ่มแรงงาน</Btn></div>
+        </div>)}
+    </div>
+  );
+}
+
+function Parts({ wo, edit }: P & { edit: boolean }) {
+  const { act } = useApp(); const [code, setCode] = useState(""); const [qty, setQty] = useState("1");
+  return (
+    <div className="mt-4 border-t pt-3">
+      <h4 className="mb-2 text-sm font-semibold">อะไหล่ที่ใช้ <span className="font-normal text-slate-500">(บันทึกอย่างเดียว ไม่ตัดสต็อก)</span></h4>
+      <p className="text-sm">{wo.parts.map((p) => `${p.name} x${p.qty} ${p.unit}`).join(", ") || <span className="text-slate-500">ยังไม่มี</span>}</p>
+      {edit && <div className="mt-2 grid items-end gap-2 sm:grid-cols-[1fr_6rem_auto]">
+        <Field label="อะไหล่"><Pick value={code} onChange={setCode} options={PARTS.map((p) => [p.code, `${p.name} (${p.unit})`])} /></Field>
+        <Field label="จำนวน"><input type="number" min={1} value={qty} onChange={(e) => setQty(e.target.value)} className={inputCls} /></Field>
+        <Btn variant="ghost" disabled={!code || !(Number(qty) > 0)} onClick={async () => { if (await act({ type: "part", id: wo.id, code, qty: Number(qty) }, "เพิ่มอะไหล่แล้ว")) setCode(""); }}>เพิ่มอะไหล่</Btn></div>}
+    </div>
+  );
+}
+
+const KIND: Record<AttachmentKind, string> = { before: "ก่อนซ่อม", after: "หลังซ่อม", other: "อื่น ๆ" };
+export function PhotoPanel({ wo }: P) {
+  const { user, db, now, act, showError } = useApp(); const [kind, setKind] = useState<AttachmentKind>("after");
+  const edit = (canRecord(db, wo, user!.id, now) || (wo.reporter === user!.id && isActive(wo.status))) && wo.attachments.length < MAX_ATTACHMENTS;
+  const add = async (files: FileList | null) => {
+    for (const f of files ?? []) { try { if (!(await act({ type: "photo", id: wo.id, kind, ...(await readPhoto(f)) }, "แนบรูปแล้ว"))) return; } catch (e) { return showError(e); } }
+  };
+  return (
+    <Card title={`รูปแนบ (${wo.attachments.length}/${MAX_ATTACHMENTS})`}>
+      {wo.attachments.length === 0 && <p className="text-sm text-slate-500">ยังไม่มีรูป</p>}
+      {/* eslint-disable-next-line @next/next/no-img-element -- in-browser data URLs, nothing for the optimizer to do */}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{wo.attachments.map((a) => <figure key={a.id}><img src={a.dataUrl} alt={a.name} className="aspect-square w-full rounded-lg border object-cover" /><figcaption className="truncate text-xs text-slate-500">{KIND[a.kind]} · {userName(a.by)}</figcaption></figure>)}</div>
+      {edit && <div className="mt-3 grid items-end gap-2 sm:grid-cols-2"><Field label="ชนิดรูป"><Pick value={kind} onChange={(v) => setKind(v as AttachmentKind)} empty={null} options={Object.entries(KIND)} /></Field>
+        <Field label="เพิ่มรูป (JPG, PNG, WebP ไม่เกิน 10 MB)"><input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(e) => { add(e.target.files).finally(() => { e.target.value = ""; }); }} className={fileCls} /></Field></div>}
+    </Card>
+  );
+}
+
+export function StopTimePanel({ wo }: P) {
+  const { user, db, now, act } = useApp(); const [open, setOpen] = useState(false); const [at, setAt] = useState(""); const [reason, setReason] = useState("");
+  const first = wo.downtimes[0]; const down = wo.downtimes.some((d) => !d.end);
+  const canEdit = first && !isVoid(wo.status) && wo.status !== "Closed" && authorityFor(db, user!.id, now, ["supervisor"]);
+  const canMark = !down && isActive(wo.status) && canRecord(db, wo, user!.id, now);
+  if (!canEdit && !canMark) return null;
+  return (
+    <div className="mt-3 border-t pt-3">
+      {canMark && <Btn variant="ghost" onClick={() => act({ type: "machineStopped", id: wo.id }, "เริ่มนับ downtime แล้ว")}>เครื่องหยุดแล้ว (เริ่มนับ downtime)</Btn>}
+      {canEdit && !open && <Btn variant="ghost" onClick={() => { setAt(toInput(first.start)); setOpen(true); }}>แก้เวลาเครื่องหยุด</Btn>}
+      {canEdit && open && <div className="space-y-2"><Field label="เครื่องหยุดเมื่อ"><input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} className={inputCls} /></Field><Field label="เหตุผลที่แก้ *"><input value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls} /></Field>
+        <div className="flex gap-2"><Btn disabled={!at || !reason.trim()} onClick={async () => { if (await act({ type: "editStop", id: wo.id, stoppedAt: fromInput(at), reason }, "แก้เวลาแล้ว")) { setOpen(false); setReason(""); } }}>บันทึก</Btn><Btn variant="ghost" onClick={() => setOpen(false)}>ยกเลิก</Btn></div></div>}
+    </div>
+  );
+}
