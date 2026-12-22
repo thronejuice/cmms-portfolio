@@ -6,22 +6,24 @@ import { useApp } from "@/components/AppProvider";
 import { Btn, Card, PageHeader, PriorityBadge, StatusBadge, Table } from "@/components/ui";
 import { FILES, METERS } from "@/mock/data";
 import { ASSETS } from "@/lib/directory";
+import { AssetForm } from "@/components/AssetForm";
 import { api } from "@/lib/api";
 import { HTTP } from "@/lib/mode";
 import { useLoad } from "@/lib/useLoad";
 import { assetStatus } from "@/lib/engine";
 import { downtimeMin, fmtMin } from "@/lib/sla";
-import { isVoid } from "@/lib/workflow";
+import { isActive, isVoid } from "@/lib/workflow";
 
 const ST = { running: "🟢 เดินเครื่อง", stopped: "🔴 หยุด", maintenance: "🟡 ซ่อมบำรุง" };
 
 const PAGE = 100;
 export default function AssetDetail({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params); const { wos, now, may } = useApp(); const a = ASSETS.find((x) => x.id === id); const [limit, setLimit] = useState(PAGE);
+  const { id } = use(params); const { wos, now, may, db } = useApp(); const [editing, setEditing] = useState(false); const a = ASSETS.find((x) => x.id === id); const [limit, setLimit] = useState(PAGE);
   const { data } = useLoad(JSON.stringify([id, limit, now]), () => api.jobs({ assetId: id, limit }));
   if (!a) return <p>ไม่พบเครื่อง</p>;
   const hist = data?.rows ?? []; const left = (data?.total ?? 0) - hist.length; const bm = hist.filter((w) => w.type === "BM" && !isVoid(w.status));
-  return (<><PageHeader title={a.name} sub={a.code} />
+  return (<><PageHeader title={a.name} sub={a.code} action={db.me?.permissions.includes("master.write") && !editing && <Btn variant="ghost" onClick={() => setEditing(true)}>แก้ไขเครื่อง</Btn>} />
+    {editing && <AssetForm id={id} openJobs={wos.filter((w) => w.assetId === id && isActive(w.status)).length} onClose={() => setEditing(false)} />}
     <div className="grid gap-4 lg:grid-cols-3">
       <Card title="โปรไฟล์"><dl className="space-y-1 text-sm"><div>ไลน์: {a.line}</div><div>ผู้ผลิต: {a.manufacturer} {a.model}</div><div>ติดตั้ง: {a.installed}</div><div>ความสำคัญ: {a.criticality}</div><div>Breakdown{left > 0 ? ` (${hist.length} ใบล่าสุด)` : ""}: {bm.length} ครั้ง · downtime {fmtMin(bm.reduce((n, w) => n + downtimeMin(w, now), 0))}</div><div>สถานะ: {a.retired ? "⚪ เลิกใช้งาน" : ST[assetStatus(a.id, wos)]}</div></dl>
         {/* The page only renders in the browser, after sign-in, so the address is known. */}
