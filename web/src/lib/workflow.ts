@@ -1,7 +1,7 @@
 import type { Role, WoStatus } from "./types";
 
 export const STATUS_LABEL: Record<WoStatus, string> = {
-  Submitted: "แจ้งแล้ว", UnderTriage: "กำลังคัดกรอง", Rejected: "ปฏิเสธ", Assigned: "มอบหมายแล้ว",
+  Submitted: "แจ้งแล้ว", UnderTriage: "กำลังคัดกรอง", Rejected: "ปฏิเสธ", Cancelled: "ยกเลิก", Duplicate: "ใบซ้ำ", Assigned: "มอบหมายแล้ว",
   Acknowledged: "รับทราบ", OnSite: "ถึงหน้างาน", Diagnosing: "วิเคราะห์สาเหตุ", Repairing: "กำลังซ่อม",
   WaitingParts: "รออะไหล่", WaitingProduction: "รอฝ่ายผลิต", Testing: "ทดสอบเครื่อง",
   Restored: "กลับมาผลิตได้", Closed: "ปิดงาน", Reopened: "เปิดใหม่",
@@ -10,45 +10,75 @@ export const STATUS_LABEL: Record<WoStatus, string> = {
 export const MAIN_FLOW: WoStatus[] = [
   "Submitted", "UnderTriage", "Assigned", "Acknowledged", "OnSite", "Diagnosing", "Repairing", "Testing", "Restored", "Closed",
 ];
+/** Never became a repair job: excluded from SLA and KPIs. */
+export const VOID: WoStatus[] = ["Rejected", "Cancelled", "Duplicate"];
+/** Waiting for somebody to take the job. */
+export const UNOWNED: WoStatus[] = ["Submitted", "UnderTriage", "Reopened"];
+export const isVoid = (s: WoStatus) => VOID.includes(s);
+/** Repair still in progress (the machine has not been handed back). */
+export const isActive = (s: WoStatus) => !isVoid(s) && s !== "Restored" && s !== "Closed";
 
-interface Transition { to: WoStatus; roles: Role[]; label: string }
+export interface Transition { to: WoStatus; roles: Role[]; label: string; reason?: string; secondary?: boolean }
 
-/** Validated workflow — the real backend (Go) must enforce the same table. */
+const WAIT_PARTS: Transition = { to: "WaitingParts", roles: ["technician", "supervisor"], label: "รออะไหล่", reason: "รออะไหล่อะไร", secondary: true };
+const SELF_ACCEPT: Transition = { to: "Acknowledged", roles: ["technician"], label: "รับงานนี้เอง" };
+const VOIDING: Transition[] = [
+  { to: "Duplicate", roles: ["supervisor"], label: "เป็นใบซ้ำ", secondary: true },
+  { to: "Cancelled", roles: ["supervisor"], label: "ยกเลิกงาน", reason: "เหตุผลที่ยกเลิก", secondary: true },
+];
+
+/**
+ * Validated workflow. The real backend (Go) must enforce the same table.
+ * Moving to "Assigned" is not listed: it always goes through the `assign` command, which needs a technician.
+ */
 export const TRANSITIONS: Partial<Record<WoStatus, Transition[]>> = {
-  Submitted: [{ to: "UnderTriage", roles: ["supervisor"], label: "เริ่มคัดกรอง" }],
+  Submitted: [{ to: "UnderTriage", roles: ["supervisor"], label: "เริ่มคัดกรอง" }, SELF_ACCEPT, ...VOIDING],
   UnderTriage: [
-    { to: "Assigned", roles: ["supervisor"], label: "มอบหมายช่าง" },
-    { to: "Rejected", roles: ["supervisor"], label: "ปฏิเสธ (ไม่ใช่งานซ่อม)" },
+    SELF_ACCEPT,
+    { to: "Rejected", roles: ["supervisor"], label: "ปฏิเสธ (ไม่ใช่งานซ่อม)", reason: "เหตุผลที่ปฏิเสธ", secondary: true },
+    ...VOIDING,
   ],
-  Assigned: [{ to: "Acknowledged", roles: ["technician"], label: "รับทราบงาน" }],
-  Acknowledged: [{ to: "OnSite", roles: ["technician"], label: "ถึงหน้างาน" }],
-  OnSite: [{ to: "Diagnosing", roles: ["technician"], label: "เริ่มวิเคราะห์" }],
-  Diagnosing: [
-    { to: "Repairing", roles: ["technician"], label: "เริ่มซ่อม" },
-    { to: "WaitingParts", roles: ["technician", "supervisor"], label: "รออะไหล่" },
-  ],
+  Assigned: [{ to: "Acknowledged", roles: ["technician"], label: "รับทราบงาน" }, ...VOIDING],
+  Acknowledged: [{ to: "OnSite", roles: ["technician"], label: "ถึงหน้างาน" }, ...VOIDING],
+  OnSite: [{ to: "Diagnosing", roles: ["technician"], label: "เริ่มวิเคราะห์" }, ...VOIDING],
+  Diagnosing: [{ to: "Repairing", roles: ["technician"], label: "เริ่มซ่อม" }, WAIT_PARTS, ...VOIDING],
   Repairing: [
     { to: "Testing", roles: ["technician"], label: "ซ่อมเสร็จ → ทดสอบ" },
-    { to: "WaitingParts", roles: ["technician", "supervisor"], label: "รออะไหล่" },
-    { to: "WaitingProduction", roles: ["technician", "supervisor"], label: "รอฝ่ายผลิต" },
+    WAIT_PARTS,
+    { to: "WaitingProduction", roles: ["technician", "supervisor"], label: "รอฝ่ายผลิต", reason: "รอฝ่ายผลิตเรื่องอะไร", secondary: true },
   ],
   WaitingParts: [{ to: "Repairing", roles: ["technician"], label: "ได้อะไหล่ → ซ่อมต่อ" }],
   WaitingProduction: [{ to: "Repairing", roles: ["technician"], label: "ซ่อมต่อ" }],
   Testing: [
     { to: "Restored", roles: ["prod_supervisor"], label: "ยืนยันกลับมาผลิตได้" },
-    { to: "Reopened", roles: ["prod_supervisor", "supervisor"], label: "ทดสอบไม่ผ่าน → เปิดใหม่" },
+    { to: "Repairing", roles: ["prod_supervisor", "supervisor"], label: "ทดสอบไม่ผ่าน → ซ่อมต่อ", reason: "ทดสอบไม่ผ่านเพราะอะไร", secondary: true },
   ],
   Restored: [
     { to: "Closed", roles: ["supervisor"], label: "อนุมัติปิดงาน" },
-    { to: "Reopened", roles: ["prod_supervisor", "supervisor"], label: "เปิดใหม่" },
+    { to: "Reopened", roles: ["prod_supervisor", "supervisor"], label: "เสียอีก → เปิดใหม่", reason: "อาการที่กลับมา", secondary: true },
   ],
-  Reopened: [{ to: "Assigned", roles: ["supervisor"], label: "มอบหมายใหม่" }],
+  Reopened: [SELF_ACCEPT],
 };
-
-export const nextActions = (s: WoStatus, role: Role) =>
-  (TRANSITIONS[s] ?? []).filter((t) => t.roles.includes(role) || role === "admin");
 
 export const ROLE_LABEL: Record<Role, string> = {
   operator: "พนักงานผลิต", technician: "ช่างซ่อมบำรุง", supervisor: "หัวหน้าบำรุง (Maintenance Supervisor)",
-  manager: "ผู้จัดการบำรุง (Maintenance Manager)", prod_supervisor: "หัวหน้าฝ่ายผลิต", admin: "ผู้ดูแลระบบ",
+  manager: "ผู้จัดการบำรุง (Maintenance Manager)", prod_supervisor: "หัวหน้าฝ่ายผลิต", admin: "ผู้ดูแลระบบ", viewer: "ผู้ตรวจสอบ (อ่านอย่างเดียว)",
 };
+
+// ---- Menu / page access -------------------------------------------------
+const ALL: Role[] = ["operator", "technician", "supervisor", "manager", "prod_supervisor", "admin", "viewer"];
+const MAINT: Role[] = ["technician", "supervisor", "manager", "admin", "viewer"];
+const MGMT: Role[] = ["supervisor", "manager", "admin", "viewer"];
+export const PAGE_ROLES: Record<string, Role[]> = {
+  "/": ALL, "/notifications": ALL, "/work-orders": ALL, "/assets": ALL,
+  "/report": ALL.filter((r) => r !== "viewer"), "/requests": ["supervisor", "manager", "viewer"],
+  "/pm": MAINT, "/checklists": MAINT, "/meters": MAINT, "/parts": MAINT,
+  "/purchase-orders": MGMT, "/vendors": MGMT, "/costs": MGMT,
+  "/files": [...MAINT, "prod_supervisor"], "/locations": [...MAINT, "prod_supervisor"], "/analytics": [...MGMT, "prod_supervisor"],
+  "/delegations": ["supervisor", "prod_supervisor", "manager", "admin"],
+  "/users": ["admin"], "/settings/sla": ["admin", "manager", "supervisor"], "/audit": ["admin", "manager", "viewer"],
+};
+export function canOpen(path: string, roles: Role[]) {
+  const key = Object.keys(PAGE_ROLES).filter((p) => p === path || (p !== "/" && path.startsWith(p + "/"))).sort((a, b) => b.length - a.length)[0];
+  return !key || PAGE_ROLES[key].some((r) => roles.includes(r));
+}

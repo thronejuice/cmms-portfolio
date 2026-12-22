@@ -1,6 +1,7 @@
-import type { Priority, SlaConfig, WorkOrder } from "./types";
+import type { Period, Priority, SlaConfig, WorkOrder } from "./types";
+import { isVoid } from "./workflow";
 
-// Proposed SLA (trial values, editable by admin). All times in minutes, 24h continuous calendar.
+// Proposed SLA (trial values). All times in minutes, 24h continuous calendar.
 export const SLA_DEFAULTS: SlaConfig[] = [
   { priority: "P1", label: "Critical", response: 5, arrival: 10, restoration: 60, warn: 50, escalate: 80 },
   { priority: "P2", label: "High", response: 10, arrival: 20, restoration: 120, warn: 50, escalate: 80 },
@@ -13,12 +14,15 @@ export const ESCALATION_BREACH_TO: Record<Priority, string> = {
 };
 
 export const slaFor = (p: Priority) => SLA_DEFAULTS.find((s) => s.priority === p)!;
-const mins = (a: string, b: string) => (new Date(b).getTime() - new Date(a).getTime()) / 60000;
+export const minsBetween = (a: string, b: string) => (new Date(b).getTime() - new Date(a).getTime()) / 60000;
+export const sumPeriods = (ps: Period[], now: string) => ps.reduce((n, p) => n + minsBetween(p.start, p.end ?? now), 0);
+export const downtimeMin = (wo: WorkOrder, now: string) => sumPeriods(wo.downtimes, now);
 
 export type SlaState = "ok" | "warning" | "escalated" | "breached" | "met";
-export interface SlaMeter { label: string; target: number; elapsed: number; state: SlaState; done: boolean }
+export type SlaMetric = "Response" | "Arrival" | "Restoration";
+export interface SlaMeter { label: SlaMetric; target: number; elapsed: number; state: SlaState; done: boolean }
 
-function meter(label: string, target: number, elapsed: number, done: boolean, cfg: SlaConfig): SlaMeter {
+function meter(label: SlaMetric, target: number, elapsed: number, done: boolean, cfg: SlaConfig): SlaMeter {
   const pct = (elapsed / target) * 100;
   let state: SlaState = "ok";
   if (done) state = elapsed <= target ? "met" : "breached";
@@ -28,16 +32,23 @@ function meter(label: string, target: number, elapsed: number, done: boolean, cf
   return { label, target, elapsed: Math.round(elapsed), state, done };
 }
 
-/** Response/Arrival measure from reportedAt; Restoration from stoppedAt (machine stop) until production confirms. */
+/**
+ * Response/Arrival run from reportedAt. Restoration sums `restoration` periods: from machine stop
+ * (or from the report when the machine still runs) until production confirms, plus any reopened period.
+ * Targets follow the current priority; the clock never restarts when priority changes.
+ */
 export function computeSla(wo: WorkOrder, now: string): SlaMeter[] {
-  if (wo.type !== "BM") return [];
+  if (wo.type !== "BM" || isVoid(wo.status)) return [];
   const cfg = slaFor(wo.priority);
-  const out: SlaMeter[] = [];
-  out.push(meter("Response", cfg.response, mins(wo.reportedAt, wo.acknowledgedAt ?? now), !!wo.acknowledgedAt, cfg));
-  out.push(meter("Arrival", cfg.arrival, mins(wo.reportedAt, wo.arrivedAt ?? now), !!wo.arrivedAt, cfg));
-  const start = wo.stoppedAt ?? wo.reportedAt;
-  out.push(meter("Restoration", cfg.restoration, mins(start, wo.restoredAt ?? now), !!wo.restoredAt, cfg));
-  return out;
+  return [
+    meter("Response", cfg.response, minsBetween(wo.reportedAt, wo.acknowledgedAt ?? now), !!wo.acknowledgedAt, cfg),
+    meter("Arrival", cfg.arrival, minsBetween(wo.reportedAt, wo.arrivedAt ?? now), !!wo.arrivedAt, cfg),
+    meter("Restoration", cfg.restoration, sumPeriods(wo.restoration, now), wo.restoration.every((p) => p.end), cfg),
+  ];
 }
+export const isBreached = (wo: WorkOrder, now: string) => computeSla(wo, now).some((m) => m.state === "breached");
 
-export const fmtMin = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} นาที` : `${m} นาที`);
+export const fmtMin = (raw: number) => {
+  const m = Math.round(raw);
+  return m >= 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} นาที` : `${m} นาที`;
+};

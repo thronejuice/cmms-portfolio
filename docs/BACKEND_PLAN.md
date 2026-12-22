@@ -3,6 +3,8 @@
 > ข้อมูลและตัวเลขในเอกสารนี้เป็นสมมติสำหรับ portfolio · กฎธุรกิจอ้างอิง [PLAN.md](PLAN.md) §2
 > เอกสารนี้เป็นแผนออกแบบ ยังไม่มีโค้ดฝั่ง backend ใน repo
 
+> **ต้นแบบกฎธุรกิจ:** `web/src/lib/engine.ts` และ `engine.test.ts` คือพฤติกรรมที่ตกลงแล้ว ให้ย้ายกรณีทดสอบไปเป็น test ของ `internal/domain`
+
 ## 1. การตัดสินใจทางเทคนิค
 
 | หัวข้อ | เลือก | เหตุผลสั้น ๆ |
@@ -14,7 +16,7 @@
 | Password | argon2id | login ด้วยรหัสพนักงาน, ผู้ดูแลสร้างบัญชี ไม่มีสมัครเอง |
 | Background jobs | Goroutine scheduler ใน process เดียวกัน + คิวในตาราง `jobs` (PostgreSQL) | ไม่เพิ่ม Redis; ใช้ `pg_advisory_lock` / `SELECT … FOR UPDATE SKIP LOCKED` กันทำซ้ำ |
 | API contract | OpenAPI 3.1 เป็นแหล่งจริง → gen TypeScript client/types ฝั่ง web | type สองฝั่งตรงกัน; ตรวจ request ฝั่ง Go ด้วย spec |
-| Notification | In-app + polling 15–30 วิ (เปลี่ยนเป็น SSE ภายหลังได้) | ทน Wi-Fi อ่อน |
+| Notification | In-app + polling 15–30 วิ และ **Web Push สำหรับ P1/P2** | polling เตือนได้เฉพาะตอนเปิดแอป · Web Push ต้องมี HTTPS และ server ออกอินเทอร์เน็ตได้ |
 | File storage | MinIO (S3-compatible) เก็บไฟล์, metadata+สิทธิ์ใน DB | ตามที่ตกลง |
 | Deploy | Docker Compose บน server ภายใน: `web`, `api`, `postgres`, `minio`, `nginx` | on-premises |
 
@@ -70,13 +72,16 @@ api/
 - `work_order_attachments(wo_id, file_id, kind: before|after|other)` · `production_verifications(wo_id, verified_by, verified_at, result, notes)`
 - `downtime_events(asset_id, wo_id, stopped_at, restored_at, reason)` · `waiting_periods(wo_id, kind: parts|production|expert|contractor, started_at, ended_at, reason)`
 - `failure_categories / failure_modes / root_causes / repair_actions` (master) · `work_order_classification(wo_id, category_id, mode_id, root_cause_id, action_id, exception_approved_by NULL)`
+- `restoration_periods(wo_id, started_at, ended_at)` — ช่วงที่ Restoration SLA นับ แยกจาก `downtime_events` เพราะเครื่องที่ยังเดินอยู่นับ SLA แต่ไม่นับ downtime; reopen เพิ่มช่วงใหม่
+- `work_orders` เพิ่ม `triaged_at, duplicate_of_id, previous_wo_id, affected_qty, unknown_cause_reason`
+- `duty_sessions(user_id, area_id, started_at, ended_at)` · `acting_assignments(principal_id, deputy_id, starts_at, ends_at, created_by, cancelled_at)` · events และ audit เพิ่ม `on_behalf_of_id`
 - `sla_breaches(wo_id, metric, breached_at, reason_code, reason_note, recorded_by)`
 - `sla_pauses(wo_id, metric, started_at, ended_at, reason, approved_by)` — อนุมัติโดยหัวหน้าฝ่ายผลิตเท่านั้น
 
 ### 3.4 SLA configuration (ตามสเปกที่ตกลง)
 `maintenance_sla_configs(id, priority, response_time_minutes, arrival_time_minutes, restoration_time_minutes, warning_threshold_percent, escalation_threshold_percent, is_active, effective_from, effective_until, created_at)` + `plant_id NULL` (ตั้งต่อโรงงานได้)
 `maintenance_sla_escalations(id, config_id, level: warning|escalation|breach, notify_role, channel)`
-**Versioning:** ตอนสร้าง WO ให้คัดลอก config ที่มีผล (`effective_from ≤ now < effective_until`) ลง `work_orders.sla_snapshot` — แก้ config ทีหลังไม่กระทบใบเดิม; เปลี่ยน priority ทีหลังไม่เปลี่ยน snapshot ของใบที่เปิดอยู่ (ตามที่ตกลง) แต่บันทึกใน events
+**Versioning:** ตอนสร้าง WO ให้คัดลอก config ที่มีผล (`effective_from ≤ now < effective_until`) **ครบทั้ง P1–P4** ลง `work_orders.sla_snapshot` — แก้ config ทีหลังไม่กระทบใบเดิม; เปลี่ยน priority แล้วใช้เป้าของระดับใหม่จาก snapshot เดิม นับจากเวลาเดิม และบันทึกใน events
 
 ### 3.5 Support
 `notifications(user_id, event_type, title, body, entity_ref, created_at, read_at)` · `files(id, bucket, object_key, mime, size, sha256, uploaded_by)` ·
@@ -97,14 +102,14 @@ Index ที่ต้องมี: `work_orders(status, priority)`, `work_orders
 
 - ตาราง transition เป็นโค้ดใน `domain/workflow` ชุดเดียวกับ `web/src/lib/workflow.ts` (frontend ใช้แค่ซ่อนปุ่ม — **backend เป็นผู้ตัดสิน**) และมี test เทียบสองตารางกันใน CI
 - `POST /work-orders/{id}/transitions {to, reason?, idempotency_key}`: เปิด transaction → `SELECT … FOR UPDATE` แถว WO → ตรวจ transition + role + scope + guard → อัปเดตสถานะ/เวลา → แทรก `work_order_events` + `audit_logs` + สร้าง notification/job → commit
-- **Guards:** `Rejected` ต้องมีเหตุผล · `WaitingParts/WaitingProduction` ต้องมีเหตุผลและเปิด `waiting_periods` · `Restored` เฉพาะหัวหน้าฝ่ายผลิต และเขียน `production_verifications` + ปิด `downtime_events` · `Closed` เฉพาะหัวหน้าบำรุง และบล็อกถ้า (ก) classification ไม่ครบและไม่มี exception (ข) เกิน SLA แต่ไม่มี `sla_breaches.reason` (ค) งานค้าง waiting
+- **Guards:** `Rejected/Cancelled`, ทดสอบไม่ผ่าน และ `Reopened` ต้องมีเหตุผล · `Duplicate` ต้องระบุใบหลัก · รับงานเองได้เฉพาะงานด่วนและช่างที่เข้ากะ (คนแรกได้ ล็อกแถวกันชน) · ผู้ที่ซ่อมงานนั้นทำ `Restored`/`Closed`/อนุมัติข้อยกเว้นไม่ได้ แม้เป็นผู้รักษาการ · ไม่ทราบสาเหตุราก P1/P2 ต้องมี `exception_approved_by` · `WaitingParts/WaitingProduction` ต้องมีเหตุผลและเปิด `waiting_periods` · `Restored` เฉพาะหัวหน้าฝ่ายผลิต และเขียน `production_verifications` + ปิด `downtime_events` · `Closed` เฉพาะหัวหน้าบำรุง และบล็อกถ้า (ก) classification ไม่ครบและไม่มี exception (ข) เกิน SLA แต่ไม่มี `sla_breaches.reason` (ค) งานค้าง waiting
 - Concurrency: optimistic version (`row_version`) + 409 เมื่อชน · Reopen: สร้าง event ใหม่ ไม่เขียนทับข้อมูลซ่อมเดิม
 - Idempotency: unique `idempotency_key` กันกดซ้ำ/retry เมื่อเน็ตหลุด
 
 ## 6. SLA engine
 
-- **ฟังก์ชันล้วน** `domain/sla`: รับ snapshot + timestamps + pauses → คืน `{metric, target, elapsed, state}` (ใช้ซ้ำใน API, worker และ report) · นับ 24 ชม. ต่อเนื่อง · Response/Arrival จาก `reported_at` · Restoration จาก `stopped_at` (ถ้าไม่มีใช้ `reported_at`) ถึง `restored_at` · **ไม่หยุดนับ** ตอน waiting; หยุดได้เฉพาะแถวใน `sla_pauses` ที่อนุมัติแล้ว
-- **Scheduler** รันทุก 30 วินาที: ดึง WO ที่ยังไม่จบ → คำนวณ → ถ้าข้าม 50%/80%/100% ที่ยังไม่เคยแจ้ง ให้สร้าง notification ตาม `maintenance_sla_escalations` (50% ช่าง · 80% หัวหน้าบำรุง · เกิน: P1/P2 → Manager, P3/P4 → Supervisor) โดยบันทึก "แจ้งแล้ว" ต่อระดับเพื่อไม่ส่งซ้ำ และสร้าง `sla_breaches` แถวเมื่อเกิน
+- **ฟังก์ชันล้วน** `domain/sla`: รับ snapshot + timestamps + pauses → คืน `{metric, target, elapsed, state}` (ใช้ซ้ำใน API, worker และ report) · นับ 24 ชม. ต่อเนื่อง · Response/Arrival จาก `reported_at` · Restoration รวม `restoration_periods` (เริ่มจากเครื่องหยุด หรือเวลาแจ้งถ้าเครื่องยังเดิน) ถึง `restored_at` · **ไม่หยุดนับ** ตอน waiting; หยุดได้เฉพาะแถวใน `sla_pauses` ที่อนุมัติแล้ว
+- **Scheduler** รันทุก 30 วินาที: ดึง WO ที่ยังไม่จบ → คำนวณ → ถ้าข้าม 50%/80%/100% ที่ยังไม่เคยแจ้ง ให้สร้าง notification ตาม `maintenance_sla_escalations` (50% ช่างในใบงาน หรือช่างทุกคนที่เข้ากะถ้ายังไม่มีคนรับ · 80% หัวหน้าบำรุง · เกิน: P1/P2 → Manager, P3/P4 → Supervisor) โดยบันทึก "แจ้งแล้ว" ต่อระดับเพื่อไม่ส่งซ้ำ และสร้าง `sla_breaches` แถวเมื่อเกิน
 - ใช้ `pg_advisory_lock` ให้มีผู้รัน tick เดียวเมื่อมีหลาย instance · tick ที่ค้างหรือพลาดต้องไล่ตามได้ (คำนวณจากเวลาจริง ไม่ใช่นับ tick)
 - เปลี่ยนเวลา/ไทม์โซน: เก็บ UTC ทั้งหมด; ทดสอบข้ามเที่ยงคืนและเปลี่ยนวัน
 
@@ -130,7 +135,7 @@ Index ที่ต้องมี: `work_orders(status, priority)`, `work_orders
 - **Notification:** เขียนลงตารางในธุรกรรมเดียวกับเหตุการณ์ → frontend polling `GET /notifications?since=…` ทุก 15–30 วิ (backoff เมื่อออฟไลน์) · email/LINE เป็นช่องทางเสริมภายหลังผ่าน interface `Notifier`
 - **ไฟล์:** ตรวจ MIME จาก magic bytes ไม่เชื่อ extension, จำกัดขนาด/จำนวน, ตั้งชื่อ object แบบสุ่ม, ไม่เปิด bucket สาธารณะ, ดาวน์โหลดผ่าน API ที่ตรวจ scope (หรือ presigned URL อายุสั้น) · สแกนไวรัสเป็นตัวเลือกถ้าโครงสร้างพื้นฐานรองรับ
 - **Audit:** เขียนในธุรกรรมเดียวกัน: เปลี่ยน priority/assignment/status/equipment/closure/reopen/SLA config, login สำเร็จ/ล้มเหลว
-- **KPI:** query SQL/view แยกตามนิยามที่ตกลง (MTTR = เวลาซ่อมจริงจาก `work_logs`/ช่วง repair ไม่นับ waiting; Downtime = `stopped_at`→`restored_at`; MTBF ใช้เวลาปฏิทินเป็นค่าประมาณและติดป้ายกำกับ) · export XLSX/PDF แบบ stream
+- **KPI:** query SQL/view แยกตามนิยามที่ตกลง (MTTR = เวลาในสถานะ `Diagnosing` + `Repairing` ไม่นับ waiting/testing; Downtime = `stopped_at`→`restored_at`; MTBF ใช้เวลาปฏิทินเป็นค่าประมาณและติดป้ายกำกับ) · export XLSX/PDF แบบ stream
 
 ## 9. Security & reliability
 
@@ -155,7 +160,7 @@ HTTPS (nginx) · cookie HttpOnly/Secure/SameSite · CSRF · rate limit login แ
 | **B1 Identity** (≈1–2 สัปดาห์) | users/roles/permissions/scopes, session+CSRF, login/lockout, audit พื้นฐาน, seed บทบาท | login/logout ได้ · ทดสอบ permission/scope ผ่าน · session ถูกเพิกถอนทันที |
 | **B2 Master data** (≈1–2 สัปดาห์) | plants/areas/lines/assets + QR, failure taxonomy, sequences, SLA configs + escalations (+ versioning) | สร้าง/ค้นหาเครื่อง, QR resolve ถูก, แก้ SLA ไม่กระทบใบเก่า |
 | **B3 Breakdown & Triage** (≈2 สัปดาห์) | breakdown report (idempotent), ไฟล์ MinIO, triage, duplicate/cancel/reject, notifications + polling | พนักงานผลิตแจ้งได้ · หัวหน้าคัดกรองได้ · ไฟล์ตรวจชนิด/ขนาด/สิทธิ์ |
-| **B4 Work order engine** (≈3 สัปดาห์) | workflow service ครบ 15 สถานะ, assignments, work logs, labor, parts, downtime, waiting periods, classification, verification, close/reopen | transition ผิดถูกปฏิเสธ · ปิดงานถูกบล็อกเมื่อข้อมูลไม่ครบ · concurrency ปลอดภัย |
+| **B4 Work order engine** (≈3 สัปดาห์) | workflow service ครบ 16 สถานะ, assignments, work logs, labor, parts, downtime, waiting periods, classification, verification, close/reopen | transition ผิดถูกปฏิเสธ · ปิดงานถูกบล็อกเมื่อข้อมูลไม่ครบ · concurrency ปลอดภัย |
 | **B5 SLA engine & jobs** (≈2 สัปดาห์) | pure SLA calc, scheduler + jobs queue, escalation 50/80/เกิน, breach reason, pause+approval | เหตุการณ์ SLA ตรงตัวอย่าง (P1 60 นาที → 30/48/60) · ไม่ส่งซ้ำ · หลาย instance ไม่ซ้ำ |
 | **B6 KPI & reports** (≈2 สัปดาห์) | KPI endpoints, dashboard data, export CSV/XLSX/PDF | KPI ตรงตัวอย่างคำนวณ · export ตรงกับข้อมูลต้นทาง |
 | **B7 Integrate & harden** (≈2 สัปดาห์) | เปลี่ยน web เป็น `NEXT_PUBLIC_API_MODE=http`, E2E, security review, backup/restore, เอกสาร deploy | UAT pilot ผ่าน · ไม่มี critical security/data-integrity defect |
