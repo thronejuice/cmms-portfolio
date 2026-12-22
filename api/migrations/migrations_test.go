@@ -2,6 +2,7 @@ package migrations_test
 
 import (
 	"database/sql"
+	"path/filepath"
 	"testing"
 
 	"github.com/thronejuice/cmms-portfolio/api/internal/testdb"
@@ -22,7 +23,11 @@ func TestDownRemovesEverythingAndUpRestoresIt(t *testing.T) {
 		return
 	}
 	full := tables()
-	for range 7 {
+	steps, err := filepath.Glob("*.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range steps {
 		if err := migrations.Down(url); err != nil {
 			t.Fatal(err)
 		}

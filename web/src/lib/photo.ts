@@ -1,6 +1,6 @@
 import { HTTP } from "./mode";
 
-export const MAX_PHOTO_MB = 10;
+const MAX_PHOTO_MB = 10;
 // The demo keeps photos in localStorage, which holds only about 5 MB. For the API they stay sharp but still travel over factory Wi-Fi.
 const [SIDE, QUALITY] = HTTP ? [2000, 0.85] : [900, 0.7];
 /** Validates a photo, then shrinks it. */

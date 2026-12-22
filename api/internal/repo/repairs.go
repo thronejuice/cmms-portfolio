@@ -2,6 +2,7 @@ package repo
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"github.com/google/uuid"
@@ -123,6 +124,16 @@ type WorkLog struct {
 
 func (s *Store) WorkLogs(ctx context.Context, wo uuid.UUID) (list []WorkLog, err error) {
 	err = s.db.WithContext(ctx).Raw("SELECT w.id, w.user_id, u.name AS user_name, w.activity, w.started_at, w.ended_at FROM work_logs w JOIN users u ON u.id = w.user_id WHERE wo_id = ? ORDER BY w.started_at, w.id", wo).Scan(&list).Error
+	return
+}
+
+// DidRepair tells whether somebody is or was one of those who repaired the machine: in the crew, in the work logs, or
+// by taking a step that only a technician takes. A failed test also goes back to Repairing, but others decide that.
+func (s *Store) DidRepair(ctx context.Context, wo, user uuid.UUID) (did bool, err error) {
+	err = s.db.WithContext(ctx).Raw(`SELECT EXISTS (SELECT 1 FROM work_order_assignments WHERE wo_id = @wo AND user_id = @user) OR EXISTS (SELECT 1 FROM work_logs WHERE wo_id = @wo AND user_id = @user)
+		OR EXISTS (SELECT 1 FROM (SELECT actor_id, status, lag(status) OVER (ORDER BY id) AS was FROM work_order_events WHERE wo_id = @wo) e
+			WHERE actor_id = @user AND status <> was AND (status IN ('OnSite', 'Diagnosing', 'Testing') OR status = 'Repairing' AND was <> 'Testing'))`,
+		sql.Named("wo", wo), sql.Named("user", user)).Scan(&did).Error
 	return
 }
 

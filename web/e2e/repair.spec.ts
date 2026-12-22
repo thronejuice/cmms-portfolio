@@ -59,3 +59,21 @@ test("a report that lost its connection is sent once", async ({ as }) => {
   await operator.getByRole("button", { name: "ส่งแจ้งซ่อม", exact: true }).click({ timeout: 3_000 }); await expect(operator.getByText("ส่งแจ้งซ่อมแล้ว")).toBeVisible();
   await operator.goto("/work-orders"); await operator.getByLabel("ค้นหา").fill(symptom); await expect(operator.getByText("1 รายการ", { exact: true })).toBeVisible();
 });
+
+// Bugs that were fixed once, checked for every case instead of the one that was seen.
+test("a link that names a machine preselects it, for every machine", async ({ as }) => {
+  test.setTimeout(90_000);
+  const operator = await as("E1001"); await signedIn(operator);
+  const { items } = await (await operator.request.get("/api/v1/assets?page_size=100")).json() as { items: { id: string }[] }; expect(items.length).toBeGreaterThan(1);
+  for (const { id } of items) { await operator.goto(`/report?asset=${id}`); await expect(operator.getByRole("combobox", { name: "เครื่องจักร *", exact: true })).toHaveValue(id); }
+});
+
+test("a message never covers the button it is about, on any screen", async ({ as }) => {
+  const operator = await as("E1001"); await signedIn(operator); await operator.route("**/api/v1/breakdowns", (r) => r.abort());
+  for (const [width, height] of [[320, 568], [360, 640], [390, 844], [768, 1024], [1280, 720]]) {
+    await operator.setViewportSize({ width, height }); await operator.goto("/report"); await choose(operator, "เครื่องจักร *", "เครื่องปั๊ม 160T"); await operator.getByLabel("อาการ *").fill("x");
+    const button = operator.getByRole("button", { name: "ส่งแจ้งซ่อม", exact: true });
+    await button.click(); await expect(operator.getByText("เชื่อมต่อระบบไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่")).toBeVisible();
+    await button.click({ trial: true, timeout: 3_000 });
+  }
+});

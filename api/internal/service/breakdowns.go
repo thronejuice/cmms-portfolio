@@ -79,39 +79,32 @@ func (s *Service) WorkOrders(ctx context.Context, by Actor, f repo.WorkOrderFilt
 	if err != nil {
 		return nil, 0, err
 	}
-	versions, out := slaVersions{}, make([]JobRow, len(rows))
+	out := make([]JobRow, len(rows))
 	for i, r := range rows {
 		x := JobRow{WorkOrder: r.WorkOrder, Crew: r.Crew, WorkerIDs: r.Workers, Downtimes: r.Downtimes}
 		if !r.Status.IsVoid() {
-			v, err := versions.get(ctx, s.store, r.SLAVersionID)
+			target, err := s.store.SLATarget(ctx, r.SLAVersionID, r.Priority)
 			if err != nil {
 				return nil, 0, err
 			}
-			x.SLA = domain.Meters(targetFor(v, r.Priority), r.ReportedAt, r.AcknowledgedAt, r.ArrivedAt, r.Restorations, r.Pauses, now)
+			x.SLA = domain.Meters(target, r.ReportedAt, r.AcknowledgedAt, r.ArrivedAt, r.Restorations, r.Pauses, now)
 		}
-		for _, q := range r.Requests {
-			switch q.Kind {
-			case "cancel":
-				x.CancelRequest = &q
-			case "sla_pause":
-				x.PauseRequest = &q
-			default:
-				x.HelpRequest = &q
-			}
-		}
+		x.CancelRequest, x.HelpRequest, x.PauseRequest = byKind(r.Requests)
 		out[i] = x
 	}
 	return out, total, nil
 }
 
-// slaVersions keeps the versions already read, because most jobs in a list share one.
-type slaVersions map[uuid.UUID]repo.SLAVersion
-
-func (m slaVersions) get(ctx context.Context, st *repo.Store, id uuid.UUID) (v repo.SLAVersion, err error) {
-	v, ok := m[id]
-	if !ok {
-		if v, err = st.SLAVersion(ctx, id); err == nil {
-			m[id] = v
+// byKind sorts out the open requests. A job has at most one of each.
+func byKind(open []repo.Request) (cancel, help, pause *repo.Request) {
+	for _, r := range open {
+		switch r.Kind {
+		case "cancel":
+			cancel = &r
+		case "sla_pause":
+			pause = &r
+		default:
+			help = &r
 		}
 	}
 	return
@@ -150,16 +143,12 @@ func detail(ctx context.Context, st *repo.Store, scopes authz.Scopes, id uuid.UU
 	if d.Attachments, err = st.Attachments(ctx, id); err != nil {
 		return
 	}
-	if d.CancelRequest, err = st.OpenRequest(ctx, id, "cancel"); err != nil {
+	open, err := st.OpenRequests(ctx, id)
+	if err != nil {
 		return
 	}
-	if d.HelpRequest, err = st.OpenRequest(ctx, id, "help", "handover"); err != nil {
-		return
-	}
+	d.CancelRequest, d.HelpRequest, d.PauseRequest = byKind(open[id])
 	if d.SLAPauses, err = st.Pauses(ctx, id); err != nil {
-		return
-	}
-	if d.PauseRequest, err = st.OpenRequest(ctx, id, "sla_pause"); err != nil {
 		return
 	}
 	d.Duplicates, err = st.Duplicates(ctx, id)
@@ -167,22 +156,8 @@ func detail(ctx context.Context, st *repo.Store, scopes authz.Scopes, id uuid.UU
 }
 
 // measure reads the SLA clocks of a job. One that never became a repair has none.
-func targetFor(v repo.SLAVersion, priority string) (target repo.SLATarget) {
-	for _, t := range v.Targets {
-		if t.Priority == priority {
-			target = t
-		}
-	}
-	return
-}
-
 func measure(ctx context.Context, st *repo.Store, w repo.WorkOrder) (meters []domain.Meter, target repo.SLATarget, err error) {
-	v, err := st.SLAVersion(ctx, w.SLAVersionID)
-	if err != nil {
-		return
-	}
-	target = targetFor(v, w.Priority)
-	if w.Status.IsVoid() {
+	if target, err = st.SLATarget(ctx, w.SLAVersionID, w.Priority); err != nil || w.Status.IsVoid() {
 		return
 	}
 	periods, err := st.Restorations(ctx, w.ID)

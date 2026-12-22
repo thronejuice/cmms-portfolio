@@ -4,14 +4,14 @@ import type { Db, Me, Role, User, WorkOrder } from "./types";
 import type { KpiFilter } from "./kpi";
 import type { SlaMetric } from "./sla";
 import { RuleError, UNKNOWN_CAUSE, type Command } from "./engine";
-import { ASSETS, learnName, setDirectory } from "./directory";
+import { learnName, setDirectory } from "./directory";
 import { addMin, plantDay } from "./time";
 
 type Api = components["schemas"];
 type Page<T> = { items: T[]; total: number };
 
 /** The server refused the request. The message is written for people. */
-export class ApiError extends RuleError { constructor(message: string, readonly status: number, readonly code: string) { super(message); } }
+class ApiError extends RuleError { constructor(message: string, readonly status: number, readonly code: string) { super(message); } }
 export const isSignedOut = (e: unknown) => e instanceof ApiError && e.code === "unauthenticated";
 /** Keeps the server's words, without the field names that only programs need. */
 export function errorText(e: Pick<Api["Error"], "message" | "details">) {
@@ -100,7 +100,7 @@ const opt = <T>(v: T | null | undefined) => v ?? undefined;
 type Asked = Api["WorkOrderRequest"] | null;
 const asked = (r: Asked) => { if (!r) return undefined; learnName(r.requested_by, r.requested_by_name); return { by: r.requested_by, at: r.created_at, reason: r.reason }; };
 
-export function toWorkOrder(w: Api["WorkOrderRow"] | Api["WorkOrderDetail"]): WorkOrder {
+function toWorkOrder(w: Api["WorkOrderRow"] | Api["WorkOrderDetail"]): WorkOrder {
   const d = "events" in w ? w : undefined;
   learnName(w.reporter_id, w.reporter_name); for (const c of w.crew) learnName(c.user_id, c.name);
   for (const l of d?.work_logs ?? []) learnName(l.user_id, l.user_name); for (const c of d?.comments ?? []) learnName(c.user_id, c.user_name);
@@ -237,5 +237,4 @@ async function kpi(f: KpiFilter, now: string) {
   };
 }
 
-export const assetByQr = (value: string) => ASSETS.find((a) => a.qr === value);
 export const http: CmmsApi = { getState, run, jobs, kpi };

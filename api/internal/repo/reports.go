@@ -3,6 +3,7 @@ package repo
 import (
 	"context"
 	"database/sql"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -13,7 +14,7 @@ import (
 
 // Snapshot runs several reads that must agree with each other. Inside it now() does not move.
 func (s *Store) Snapshot(ctx context.Context, fn func(*Store) error) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(&Store{tx}) }, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(&Store{tx, s.targets}) }, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 }
 
 // ReportFilter picks breakdowns that were real jobs. Days are YYYY-MM-DD in the plant's own calendar, both included.
@@ -25,31 +26,29 @@ type ReportFilter struct {
 	Priority string
 }
 
-// ReportJob is a job with everything a report counts. Clocks that still run are measured up to now.
+// ReportJob is a job with everything a report counts. Hands-on time that still runs is measured up to now.
 type ReportJob struct {
 	WorkOrder
-	Day                string
-	LineName           string
-	FirstStoppedAt     sql.NullTime
-	DowntimeMinutes    float64
-	HandsOnMinutes     float64
-	RestorationMinutes float64
-	FailureCategory    *string
-	RootCause          *string
-	RepairAction       *string
-	BreachReason       *string
-	Restorations       []domain.Period `gorm:"-"`
-	Pauses             []domain.Period `gorm:"-"`
+	Day             string
+	LineName        string
+	HandsOnMinutes  float64
+	FailureCategory *string
+	RootCause       *string
+	RepairAction    *string
+	BreachReason    *string
+	Downtimes       []domain.Period `gorm:"-"`
+	Restorations    []domain.Period `gorm:"-"`
+	Pauses          []domain.Period `gorm:"-"`
 }
 
-const reportColumns = `, to_char(w.reported_at AT TIME ZONE p.timezone, 'YYYY-MM-DD') AS day, l.name AS line_name,
-	(SELECT min(started_at) FROM downtime_events WHERE wo_id = w.id) AS first_stopped_at,
-	(SELECT coalesce(sum(extract(epoch FROM coalesce(ended_at, now()) - started_at)) / 60, 0)::float8 FROM downtime_events WHERE wo_id = w.id) AS downtime_minutes,
-	(SELECT coalesce(sum(extract(epoch FROM coalesce(ended_at, now()) - started_at)) / 60, 0)::float8 FROM restoration_periods WHERE wo_id = w.id) AS restoration_minutes,
-	(SELECT coalesce(sum(extract(epoch FROM coalesce(until, now()) - at)) / 60, 0)::float8
-		FROM (SELECT status, at, lead(at) OVER (ORDER BY id) AS until FROM work_order_events WHERE wo_id = w.id) e WHERE status IN ('Diagnosing', 'Repairing')) AS hands_on_minutes,
-	(SELECT name FROM taxonomy_terms WHERE id = w.failure_category_id) AS failure_category, (SELECT name FROM taxonomy_terms WHERE id = w.root_cause_id) AS root_cause,
-	(SELECT name FROM taxonomy_terms WHERE id = w.repair_action_id) AS repair_action, (SELECT name FROM taxonomy_terms WHERE id = w.breach_reason_id) AS breach_reason`
+const (
+	reportDay     = `, to_char(w.reported_at AT TIME ZONE p.timezone, 'YYYY-MM-DD') AS day, fc.name AS failure_category, rc.name AS root_cause`
+	reportColumns = reportDay + `, l.name AS line_name, ra.name AS repair_action, br.name AS breach_reason`
+	reportTables  = ` LEFT JOIN taxonomy_terms fc ON fc.id = w.failure_category_id LEFT JOIN taxonomy_terms ra ON ra.id = w.repair_action_id LEFT JOIN taxonomy_terms br ON br.id = w.breach_reason_id`
+	// Enough to count with, for a report without a list of its jobs.
+	countedColumns = `SELECT w.id, w.status, w.priority, w.reported_at, w.acknowledged_at, w.arrived_at, w.restored_at, w.asset_id, l.id AS line_id, w.sla_version_id, rep.id AS repeat_of_id` + reportDay
+	countedTables  = ` FROM work_orders w` + placeTables + ` LEFT JOIN taxonomy_terms rc ON rc.id = w.root_cause_id` + repeatTable
+)
 
 func (f ReportFilter) places(scopes authz.Scopes) (where string, args []any) {
 	where, args = scopes.LineFilter()
@@ -62,8 +61,8 @@ func (f ReportFilter) places(scopes authz.Scopes) (where string, args []any) {
 	return
 }
 
-// ReportJobs lists at most limit jobs, oldest first.
-func (s *Store) ReportJobs(ctx context.Context, scopes authz.Scopes, f ReportFilter, limit int) (list []ReportJob, err error) {
+// ReportJobs lists at most limit jobs, oldest first. Without details they hold only what is counted.
+func (s *Store) ReportJobs(ctx context.Context, scopes authz.Scopes, f ReportFilter, details bool, limit int) (list []ReportJob, err error) {
 	where, args := f.places(scopes)
 	where += " AND w.type = 'BM' AND w.status NOT IN ('Rejected', 'Cancelled', 'Duplicate')"
 	if f.From != "" {
@@ -77,8 +76,12 @@ func (s *Store) ReportJobs(ctx context.Context, scopes authz.Scopes, f ReportFil
 	if f.Priority != "" {
 		where, args = where+" AND w.priority = ?", append(args, f.Priority)
 	}
+	query := countedColumns + countedTables
+	if details {
+		query = workOrderColumns + reportColumns + workOrderTables
+	}
 	db := s.db.WithContext(ctx)
-	if err = db.Raw(workOrderColumns+reportColumns+workOrderTables+" JOIN plants p ON p.id = a.plant_id WHERE "+where+" ORDER BY w.reported_at, w.id LIMIT ?", append(args, limit)...).Scan(&list).Error; err != nil || len(list) == 0 {
+	if err = db.Raw(query+reportTables+" WHERE "+where+" ORDER BY w.reported_at, w.id LIMIT ?", append(args, limit)...).Scan(&list).Error; err != nil || len(list) == 0 {
 		return
 	}
 	at := make(map[uuid.UUID]*ReportJob, len(list))
@@ -86,25 +89,55 @@ func (s *Store) ReportJobs(ctx context.Context, scopes authz.Scopes, f ReportFil
 	for i := range list {
 		ids[i], at[list[i].ID] = list[i].ID, &list[i]
 	}
-	restorations, err := s.periods(ctx, "restoration_periods", ids)
-	if err != nil {
+	var work []struct {
+		WOID    uuid.UUID `gorm:"column:wo_id"`
+		Minutes float64
+	}
+	if err = db.Raw(`SELECT e.wo_id, (sum(extract(epoch FROM coalesce((SELECT n.at FROM work_order_events n WHERE n.wo_id = e.wo_id AND n.id > e.id ORDER BY n.id LIMIT 1), now()) - e.at)) / 60)::float8 AS minutes
+		FROM work_order_events e WHERE e.wo_id = ANY(?::uuid[]) AND e.status IN ('Diagnosing', 'Repairing') GROUP BY e.wo_id`, array(ids)).Scan(&work).Error; err != nil {
 		return
 	}
-	pauses, err := s.periods(ctx, "sla_pauses", ids)
+	for _, x := range work {
+		at[x.WOID].HandsOnMinutes = x.Minutes
+	}
+	downtimes, restorations, pauses, err := s.clocks(ctx, ids)
 	for id, j := range at {
-		j.Restorations, j.Pauses = restorations[id], pauses[id]
+		j.Downtimes, j.Restorations, j.Pauses = downtimes[id], restorations[id], pauses[id]
 	}
 	return
 }
 
+type periodsByJob map[uuid.UUID][]domain.Period
+
+// clocks reads everything that is measured for many jobs at once.
+func (s *Store) clocks(ctx context.Context, jobs []uuid.UUID) (downtimes, restorations, pauses periodsByJob, err error) {
+	if downtimes, err = s.periods(ctx, "downtime_events", jobs); err != nil {
+		return
+	}
+	if restorations, err = s.periods(ctx, "restoration_periods", jobs); err != nil {
+		return
+	}
+	pauses, err = s.periods(ctx, "sla_pauses", jobs)
+	return
+}
+
+// array writes ids as one PostgreSQL array, because a parameter for each of thousands is slow and has a limit.
+func array(ids []uuid.UUID) string {
+	list := make([]string, len(ids))
+	for i, id := range ids {
+		list[i] = id.String()
+	}
+	return "{" + strings.Join(list, ",") + "}"
+}
+
 // periods reads one of the tables of time periods for many jobs at once.
-func (s *Store) periods(ctx context.Context, table string, jobs []uuid.UUID) (map[uuid.UUID][]domain.Period, error) {
+func (s *Store) periods(ctx context.Context, table string, jobs []uuid.UUID) (periodsByJob, error) {
 	var list []struct {
 		WOID uuid.UUID `gorm:"column:wo_id"`
 		domain.Period
 	}
-	err := s.db.WithContext(ctx).Raw("SELECT wo_id, started_at, ended_at FROM "+table+" WHERE wo_id IN ? ORDER BY started_at", jobs).Scan(&list).Error
-	out := map[uuid.UUID][]domain.Period{}
+	err := s.db.WithContext(ctx).Raw("SELECT wo_id, started_at, ended_at FROM "+table+" WHERE wo_id = ANY(?::uuid[]) ORDER BY started_at", array(jobs)).Scan(&list).Error
+	out := periodsByJob{}
 	for _, r := range list {
 		out[r.WOID] = append(out[r.WOID], r.Period)
 	}
@@ -136,7 +169,7 @@ func (s *Store) JobRows(ctx context.Context, jobs []WorkOrder) ([]JobRow, error)
 		WOID uuid.UUID `gorm:"column:wo_id"`
 		CrewMember
 	}
-	if err := db.Raw("SELECT c.wo_id, c.user_id, u.name, c.role FROM work_order_assignments c JOIN users u ON u.id = c.user_id WHERE c.wo_id IN ? ORDER BY c.role, u.name", ids).Scan(&crew).Error; err != nil {
+	if err := db.Raw("SELECT c.wo_id, c.user_id, u.name, c.role FROM work_order_assignments c JOIN users u ON u.id = c.user_id WHERE c.wo_id = ANY(?::uuid[]) ORDER BY c.role, u.name", array(ids)).Scan(&crew).Error; err != nil {
 		return nil, err
 	}
 	for _, c := range crew {
@@ -146,34 +179,19 @@ func (s *Store) JobRows(ctx context.Context, jobs []WorkOrder) ([]JobRow, error)
 		WOID   uuid.UUID `gorm:"column:wo_id"`
 		UserID uuid.UUID
 	}
-	if err := db.Raw("SELECT DISTINCT wo_id, user_id FROM work_logs WHERE wo_id IN ?", ids).Scan(&workers).Error; err != nil {
+	if err := db.Raw("SELECT DISTINCT wo_id, user_id FROM work_logs WHERE wo_id = ANY(?::uuid[])", array(ids)).Scan(&workers).Error; err != nil {
 		return nil, err
 	}
 	for _, w := range workers {
 		at[w.WOID].Workers = append(at[w.WOID].Workers, w.UserID)
 	}
-	var requests []struct {
-		WOID uuid.UUID `gorm:"column:wo_id"`
-		Request
-	}
-	if err := db.Raw(`SELECT r.wo_id, r.id, r.kind, r.requested_by, u.name AS requested_by_name, r.reason, r.created_at FROM work_order_requests r JOIN users u ON u.id = r.requested_by
-		WHERE r.wo_id IN ? AND r.status = 'open'`, ids).Scan(&requests).Error; err != nil {
-		return nil, err
-	}
-	for _, r := range requests {
-		at[r.WOID].Requests = append(at[r.WOID].Requests, r.Request)
-	}
-	downtimes, err := s.periods(ctx, "downtime_events", ids)
+	requests, err := s.OpenRequests(ctx, ids...)
 	if err != nil {
 		return nil, err
 	}
-	restorations, err := s.periods(ctx, "restoration_periods", ids)
-	if err != nil {
-		return nil, err
-	}
-	pauses, err := s.periods(ctx, "sla_pauses", ids)
+	downtimes, restorations, pauses, err := s.clocks(ctx, ids)
 	for id, r := range at {
-		r.Downtimes, r.Restorations, r.Pauses = downtimes[id], restorations[id], pauses[id]
+		r.Requests, r.Downtimes, r.Restorations, r.Pauses = requests[id], downtimes[id], restorations[id], pauses[id]
 	}
 	return rows, err
 }
