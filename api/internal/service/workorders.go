@@ -499,6 +499,11 @@ func (j *job) move(in StatusChange) error {
 	if err := j.event(behalf, note); err != nil {
 		return err
 	}
+	if was == domain.WaitingProduction {
+		if err := j.resume(behalf); err != nil {
+			return err
+		}
+	}
 	if !in.To.IsActive() || in.To == domain.Testing {
 		if err := j.resolve("withdrawn", "help", "handover"); err != nil {
 			return err
@@ -647,14 +652,14 @@ func (j *job) endCancelRequest() error {
 }
 
 // ask opens a request, or fails when one is waiting for an answer.
-func (j *job) ask(kind, label, action, reason string) error {
+func (j *job) ask(behalf *uuid.UUID, kind, label, action, reason string) error {
 	if err := j.tx.AddRequest(j, j.w.ID, kind, j.by.User.ID, reason); err != nil {
 		return err // a second one breaks work_order_requests_open_key
 	}
-	if err := j.event(nil, label+": "+reason); err != nil {
+	if err := j.event(behalf, label+": "+reason); err != nil {
 		return err
 	}
-	return j.audit(nil, action, nil, map[string]string{"kind": kind, "reason": reason})
+	return j.audit(behalf, action, nil, map[string]string{"kind": kind, "reason": reason})
 }
 
 // RequestCancel lets the reporter withdraw a wrong report. The supervisor decides.
@@ -670,7 +675,7 @@ func (s *Service) RequestCancel(ctx context.Context, by Actor, id uuid.UUID, rea
 		if !j.w.Status.IsCancellable() {
 			return ErrCannotCancel
 		}
-		if err := j.ask("cancel", "ผู้แจ้งขอยกเลิก", "request_cancel", reason); err != nil {
+		if err := j.ask(nil, "cancel", "ผู้แจ้งขอยกเลิก", "request_cancel", reason); err != nil {
 			return err
 		}
 		to, err := j.tx.Holders(j, supervisor, j.w, false)
@@ -743,7 +748,7 @@ func (s *Service) RequestHelp(ctx context.Context, by Actor, id uuid.UUID, in He
 		if j.w.Status.IsUnowned() {
 			return ErrNotTaken
 		}
-		if err := j.ask(in.Kind, label, "request_help", reason); err != nil {
+		if err := j.ask(nil, in.Kind, label, "request_help", reason); err != nil {
 			return err
 		}
 		return j.sendRole(supervisor, by.User.Name+" "+label, "warning")
@@ -1125,7 +1130,7 @@ func (s *Service) ProductionReady(ctx context.Context, by Actor, id uuid.UUID) (
 		if err != nil {
 			return err
 		}
-		if j.w.Status != domain.WaitingProduction || j.w.ProductionReadyAt != nil {
+		if !j.heldByProduction() {
 			return ErrNotWaiting
 		}
 		j.w.ProductionReadyAt = &j.now
@@ -1133,6 +1138,9 @@ func (s *Service) ProductionReady(ctx context.Context, by Actor, id uuid.UUID) (
 			return err
 		}
 		if err := j.event(behalf, "ฝ่ายผลิตพร้อมแล้ว"); err != nil {
+			return err
+		}
+		if err := j.resume(behalf); err != nil {
 			return err
 		}
 		return j.send(j.crewIDs(), "ฝ่ายผลิตพร้อมแล้ว ซ่อมต่อได้", "warning")

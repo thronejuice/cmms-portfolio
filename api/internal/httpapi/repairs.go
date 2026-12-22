@@ -98,6 +98,6 @@ func filled[T any](list []T) []T {
 
 func tidyJob(d service.WorkOrderDetail) service.WorkOrderDetail {
 	d.SLA, d.Crew, d.Downtimes, d.WorkLogs = filled(d.SLA), filled(d.Crew), filled(d.Downtimes), filled(d.WorkLogs)
-	d.Parts, d.Comments, d.Attachments = filled(d.Parts), filled(d.Comments), filled(d.Attachments)
+	d.Parts, d.Comments, d.Attachments, d.SLAPauses = filled(d.Parts), filled(d.Comments), filled(d.Attachments), filled(d.SLAPauses)
 	return d
 }

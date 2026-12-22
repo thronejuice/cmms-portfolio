@@ -34,12 +34,16 @@ type Meter struct {
 
 // Meters measures a job around the clock. Response and arrival count from the report. Restoration adds up the
 // periods the machine was not right, so healthy running time before a reopening does not count.
+// Pauses count only against restoration.
 // A new priority brings new targets but never restarts a clock.
-func Meters(t SLATarget, reported time.Time, acknowledged, arrived *time.Time, restoration []Period, now time.Time) []Meter {
+func Meters(t SLATarget, reported time.Time, acknowledged, arrived *time.Time, restoration, pauses []Period, now time.Time) []Meter {
 	since := func(end *time.Time) time.Duration { return Period{reported, end}.length(now) }
 	var down time.Duration
 	for _, p := range restoration {
 		down += p.length(now)
+		for _, x := range pauses {
+			down -= p.overlap(x, now)
+		}
 	}
 	running := slices.ContainsFunc(restoration, func(p Period) bool { return p.EndedAt == nil })
 	return []Meter{
@@ -59,6 +63,32 @@ func (p Period) length(now time.Time) time.Duration {
 		now = *p.EndedAt
 	}
 	return max(0, now.Sub(p.StartedAt))
+}
+
+func (p Period) overlap(q Period, now time.Time) time.Duration {
+	end := func(x Period) time.Time {
+		if x.EndedAt != nil {
+			return *x.EndedAt
+		}
+		return now
+	}
+	from, to := p.StartedAt, end(p)
+	if q.StartedAt.After(from) {
+		from = q.StartedAt
+	}
+	if e := end(q); e.Before(to) {
+		to = e
+	}
+	return max(0, to.Sub(from))
+}
+
+// Reached lists the thresholds a running clock has passed, lowest first.
+func (m Meter) Reached() []string {
+	levels := []string{"warning", "escalated", "breached"}
+	if m.Done {
+		return nil
+	}
+	return levels[:slices.Index(levels, m.State)+1]
 }
 
 func meter(metric string, target int, elapsed time.Duration, done bool, t SLATarget) Meter {
