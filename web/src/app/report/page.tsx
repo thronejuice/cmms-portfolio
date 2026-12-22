@@ -1,10 +1,12 @@
 "use client";
 import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
 import { useApp } from "@/components/AppProvider";
 import { Btn, Card, Field, PageHeader, Pick, fileCls, inputCls } from "@/components/ui";
-import { ASSETS, SYMPTOM_TEMPLATES } from "@/mock/data";
-import { demoNow } from "@/lib/api";
+import { SYMPTOM_TEMPLATES, activeAssets, assetById } from "@/lib/directory";
+import { nowIso } from "@/lib/api";
+import { HTTP } from "@/lib/mode";
 import { MAX_ATTACHMENTS } from "@/lib/engine";
 import { isActive } from "@/lib/workflow";
 import { addMin, fromInput, toInput } from "@/lib/time";
@@ -14,18 +16,21 @@ import type { MachineCondition } from "@/lib/types";
 const DRAFT = "cmms-bm-draft-v2";
 const AGO = [[0, "ตอนนี้"], [5, "5 นาทีก่อน"], [15, "15 นาทีก่อน"], [30, "30 นาทีก่อน"]] as const;
 
-export default function Report({ searchParams }: { searchParams: Promise<{ asset?: string; prev?: string }> }) {
-  const query = use(searchParams); const { act, wos, showError } = useApp();
+// Not the page's own `searchParams`: this page is built ahead of time, when nobody is signed in and there is no address to read.
+export default function Report() { return <Suspense><Form /></Suspense>; }
+
+function Form() {
+  const params = useSearchParams(); const query = { asset: params.get("asset") ?? undefined, prev: params.get("prev") ?? undefined, no: params.get("no") ?? undefined }; const { act, wos, showError } = useApp();
   const [assetId, setAsset] = useState(query.asset ?? ""); const [symptom, setSymptom] = useState(""); const [cond, setCond] = useState<MachineCondition>("stopped"); const [safety, setSafety] = useState(false);
   const [ago, setAgo] = useState<number | "custom">(0); const [custom, setCustom] = useState(""); const [impact, setImpact] = useState(""); const [qty, setQty] = useState("");
   const [photos, setPhotos] = useState<{ name: string; dataUrl: string }[]>([]);
-  const [draftMsg, setDraft] = useState(""); const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  const [draftMsg, setDraft] = useState(""); const [done, setDone] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [key] = useState(() => (HTTP ? crypto.randomUUID() : undefined));
   useEffect(() => {
     if (query.asset) return;
     try { const d = JSON.parse(localStorage.getItem(DRAFT) ?? "null"); if (d) { setAsset(d.assetId); setSymptom(d.symptom); setCond(d.cond); setSafety(d.safety); setImpact(d.impact); setQty(d.qty); setCustom(d.at); setAgo("custom"); setDraft("เปิดร่างที่ยังไม่ได้ส่ง ตรวจเวลาอีกครั้งก่อนส่ง"); } } catch {}
   }, [query.asset]);
-  const asset = ASSETS.find((a) => a.id === assetId); const openJobs = wos.filter((w) => w.type === "BM" && w.assetId === assetId && isActive(w.status));
-  const happenedAt = () => (ago === "custom" ? fromInput(custom) : addMin(demoNow(), -ago));
+  const asset = assetById(assetId); const openJobs = wos.filter((w) => w.type === "BM" && w.assetId === assetId && isActive(w.status));
+  const happenedAt = () => (ago === "custom" ? fromInput(custom) : addMin(nowIso(), -ago));
   const saveDraft = () => { try { localStorage.setItem(DRAFT, JSON.stringify({ assetId, symptom, cond, safety, impact, qty, at: toInput(happenedAt()) })); setDraft(`บันทึกร่างในเครื่องนี้แล้ว ยังไม่ได้ส่ง${photos.length ? " (ไม่รวมรูป)" : ""}`); } catch { setDraft("บันทึกร่างไม่สำเร็จ"); } };
   const addPhotos = async (files: FileList | null) => {
     const list = [...(files ?? [])]; if (photos.length + list.length > MAX_ATTACHMENTS) return showError(new Error(`แนบได้ไม่เกิน ${MAX_ATTACHMENTS} รูป`));
@@ -33,19 +38,19 @@ export default function Report({ searchParams }: { searchParams: Promise<{ asset
   };
   const submit = async () => {
     setBusy(true);
-    const r = await act({ type: "report", assetId, symptom, machineCondition: cond, safetyRisk: safety, happenedAt: happenedAt(), impactNote: impact, affectedQty: qty === "" ? undefined : Math.max(0, Number(qty)), previousId: query.asset === assetId ? query.prev : undefined, photos });
+    const r = await act({ type: "report", assetId, symptom, machineCondition: cond, safetyRisk: safety, happenedAt: happenedAt(), impactNote: impact, affectedQty: qty === "" ? undefined : Math.max(0, Number(qty)), previousId: query.asset === assetId ? query.prev : undefined, photos, key });
     setBusy(false); if (!r) return;
     try { localStorage.removeItem(DRAFT); } catch {} setDone(r.id!);
   };
-  if (done) return <Card className="mx-auto max-w-lg text-center"><p className="text-4xl">✅</p><h2 className="mt-2 text-xl font-bold">ส่งแจ้งซ่อมแล้ว</h2><p className="my-2 font-mono text-2xl text-blue-800">{done}</p><p className="mb-4 text-sm text-slate-600">{cond === "stopped" || safety ? "แจ้งช่างที่เข้ากะและหัวหน้าบำรุงแล้ว" : "แจ้งหัวหน้าบำรุงแล้ว"}</p><Link href={`/work-orders/${done}`} className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-4 text-sm font-medium text-white">ดูใบงาน</Link></Card>;
+  if (done) return <Card className="mx-auto max-w-lg text-center"><p className="text-4xl">✅</p><h2 className="mt-2 text-xl font-bold">ส่งแจ้งซ่อมแล้ว</h2><p className="my-2 font-mono text-2xl text-blue-800">{wos.find((w) => w.id === done)?.no ?? done}</p><p className="mb-4 text-sm text-slate-600">{cond === "stopped" || safety ? "แจ้งช่างที่เข้ากะและหัวหน้าบำรุงแล้ว" : "แจ้งหัวหน้าบำรุงแล้ว"}</p><Link href={`/work-orders/${done}`} className="inline-flex min-h-11 items-center rounded-lg bg-blue-700 px-4 text-sm font-medium text-white">ดูใบงาน</Link></Card>;
   return (
     <>
-      <PageHeader title="แจ้งซ่อม (Breakdown)" sub={query.prev ? `เสียอีกหลังปิดใบ ${query.prev}` : "ช่องที่มี * จำเป็นต้องกรอก"} />
+      <PageHeader title="แจ้งซ่อม (Breakdown)" sub={query.prev ? `เสียอีกหลังปิดใบ ${query.no ?? query.prev}` : "ช่องที่มี * จำเป็นต้องกรอก"} />
       <Card className="mx-auto max-w-xl">
         <div className="space-y-4">
           <div className="grid items-end gap-2 sm:grid-cols-[1fr_auto]">
-            <Field label="เครื่องจักร *"><Pick value={assetId} onChange={setAsset} empty="— เลือกเครื่อง —" options={ASSETS.map((a) => [a.id, `${a.code} · ${a.name}`])} /></Field>
-            <Btn variant="ghost" onClick={() => setAsset("a1")}>📷 จำลองสแกน QR</Btn>
+            <Field label="เครื่องจักร *"><Pick value={assetId} onChange={setAsset} empty="— เลือกเครื่อง —" options={activeAssets().map((a) => [a.id, `${a.code} · ${a.name}`])} /></Field>
+            {!HTTP && <Btn variant="ghost" onClick={() => setAsset("a1")}>📷 จำลองสแกน QR</Btn>}
           </div>
           {asset && <p className="rounded bg-slate-50 p-2 text-sm text-slate-600">{asset.line} · {asset.area} · ความสำคัญ {asset.criticality}</p>}
           {openJobs.length > 0 && <div className="rounded border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">เครื่องนี้มีใบแจ้งซ่อมเปิดอยู่แล้ว ถ้าเป็นอาการเดียวกันไม่ต้องแจ้งซ้ำ: {openJobs.map((w) => <Link key={w.id} href={`/work-orders/${w.id}`} className="mr-2 underline">{w.no} {w.title}</Link>)}</div>}

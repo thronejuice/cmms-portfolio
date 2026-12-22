@@ -1,7 +1,7 @@
 import type { Db, Role, WoStatus, WorkOrder } from "./types";
 import { authorities, didRepair, isCrew, isUrgent, needsManagerException } from "./engine";
 import { UNOWNED, isActive } from "./workflow";
-import { USERS } from "@/mock/data";
+import { technicians, userName } from "./directory";
 
 export interface Todo { wo: WorkOrder; text: string; urgent?: boolean }
 
@@ -29,6 +29,7 @@ function step(db: Db, w: WorkOrder, userId: string, role: Role, now: string): Om
   }
   if (role === "prod_supervisor") {
     if (w.status === "Testing" && !own) return { text: "ยืนยันว่าเครื่องกลับมาผลิตได้", urgent: true };
+    if (w.pauseRequest) return { text: "ช่างขอหยุดนับ SLA ช่วงรอฝ่ายผลิต", urgent: true };
     if (w.status === "WaitingProduction" && !w.productionReadyAt) return { text: "ช่างรอฝ่ายผลิตปล่อยเครื่อง", urgent: true };
   }
   if (role === "manager" && w.status === "Restored" && !own && needsManagerException(w) && !w.exceptionApprovedBy) return { text: "อนุมัติปิดงานที่ไม่ทราบสาเหตุราก" };
@@ -36,8 +37,7 @@ function step(db: Db, w: WorkOrder, userId: string, role: Role, now: string): Om
 
 /** What this person has to do now, for their own role and any role they are acting in. Urgent first, then by priority and age. */
 export function todosFor(db: Db, userId: string, now: string): Todo[] {
-  const roles = authorities(db, userId, now).map((a) => a.role);
-  return db.workOrders.flatMap((wo) => { for (const r of roles) { const t = step(db, wo, userId, r, now); if (t) return [{ wo, ...t }]; } return []; })
+  return db.workOrders.flatMap((wo) => { for (const { role: r } of authorities(db, userId, now, wo)) { const t = step(db, wo, userId, r, now); if (t) return [{ wo, ...t }]; } return []; })
     .sort((a, b) => +!!b.urgent - +!!a.urgent || a.wo.priority.localeCompare(b.wo.priority) || new Date(a.wo.reportedAt).getTime() - new Date(b.wo.reportedAt).getTime());
 }
 
@@ -48,6 +48,6 @@ const WAITING_FOR: Partial<Record<WoStatus, string>> = {
 export function waitingFor(w: WorkOrder): string | undefined {
   if (w.status === "WaitingProduction") return w.productionReadyAt ? "ช่างกลับมาซ่อมต่อ" : "หัวหน้าฝ่ายผลิตปล่อยเครื่อง";
   if (w.status === "Restored" && needsManagerException(w) && !w.exceptionApprovedBy) return "ผู้จัดการบำรุงอนุมัติข้อยกเว้น";
-  return WAITING_FOR[w.status] ?? (isActive(w.status) ? `ช่าง${w.lead ? ` ${USERS.find((u) => u.id === w.lead)?.name}` : ""}` : undefined);
+  return WAITING_FOR[w.status] ?? (isActive(w.status) ? `ช่าง${w.lead ? ` ${userName(w.lead)}` : ""}` : undefined);
 }
-export const crewLoad = (db: Db) => USERS.filter((u) => u.role === "technician").map((u) => ({ user: u, onDuty: db.onDuty.includes(u.id), jobs: db.workOrders.filter((w) => isActive(w.status) && isCrew(w, u.id)).sort((a, b) => a.priority.localeCompare(b.priority)) }));
+export const crewLoad = (db: Db, assetId?: string) => technicians(assetId).map((u) => ({ user: u, onDuty: db.onDuty.includes(u.id), jobs: db.workOrders.filter((w) => isActive(w.status) && isCrew(w, u.id)).sort((a, b) => a.priority.localeCompare(b.priority)) }));

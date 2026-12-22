@@ -44,6 +44,19 @@ func (s Scopes) Covers(plant uuid.UUID, area, line *uuid.UUID) bool {
 	return false
 }
 
+// Overlap reports whether some line could be inside both.
+func (s Scopes) Overlap(other Scopes) bool {
+	either := func(a, b *uuid.UUID) bool { return a == nil || b == nil || *a == *b }
+	for _, x := range s {
+		for _, y := range other {
+			if x.PlantID == y.PlantID && either(x.AreaID, y.AreaID) && either(x.LineID, y.LineID) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func within(limit, place *uuid.UUID) bool {
 	return limit == nil || place != nil && *limit == *place
 }

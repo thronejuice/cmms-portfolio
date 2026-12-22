@@ -356,6 +356,7 @@ func TestPermissionsByRole(t *testing.T) {
 		{"POST", "/api/v1/work-orders/" + nobody + "/approve-pause", nil, all},
 		{"POST", "/api/v1/work-orders/" + nobody + "/decline-pause", M{}, all},
 		{"POST", "/api/v1/work-orders/" + nobody + "/approve-unknown-cause", M{}, all},
+		{"GET", "/api/v1/technicians", nil, []string{"supervisor", "manager", "prod_supervisor", "admin", "viewer"}},
 		{"GET", "/api/v1/actings", nil, all},
 		{"GET", "/api/v1/actings/deputies", nil, []string{"supervisor", "manager", "prod_supervisor", "admin"}},
 		{"POST", "/api/v1/actings", M{}, []string{"supervisor", "manager", "prod_supervisor", "admin"}},

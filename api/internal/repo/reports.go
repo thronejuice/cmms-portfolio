@@ -86,24 +86,96 @@ func (s *Store) ReportJobs(ctx context.Context, scopes authz.Scopes, f ReportFil
 	for i := range list {
 		ids[i], at[list[i].ID] = list[i].ID, &list[i]
 	}
-	type period struct {
+	restorations, err := s.periods(ctx, "restoration_periods", ids)
+	if err != nil {
+		return
+	}
+	pauses, err := s.periods(ctx, "sla_pauses", ids)
+	for id, j := range at {
+		j.Restorations, j.Pauses = restorations[id], pauses[id]
+	}
+	return
+}
+
+// periods reads one of the tables of time periods for many jobs at once.
+func (s *Store) periods(ctx context.Context, table string, jobs []uuid.UUID) (map[uuid.UUID][]domain.Period, error) {
+	var list []struct {
 		WOID uuid.UUID `gorm:"column:wo_id"`
 		domain.Period
 	}
-	var restorations, pauses []period
-	if err = db.Raw("SELECT wo_id, started_at, ended_at FROM restoration_periods WHERE wo_id IN ? ORDER BY started_at", ids).Scan(&restorations).Error; err != nil {
-		return
+	err := s.db.WithContext(ctx).Raw("SELECT wo_id, started_at, ended_at FROM "+table+" WHERE wo_id IN ? ORDER BY started_at", jobs).Scan(&list).Error
+	out := map[uuid.UUID][]domain.Period{}
+	for _, r := range list {
+		out[r.WOID] = append(out[r.WOID], r.Period)
 	}
-	if err = db.Raw("SELECT wo_id, started_at, ended_at FROM sla_pauses WHERE wo_id IN ? ORDER BY started_at", ids).Scan(&pauses).Error; err != nil {
-		return
+	return out, err
+}
+
+// JobRow is a job with what a list shows about it and what decides whose turn it is.
+type JobRow struct {
+	WorkOrder
+	Crew         []CrewMember
+	Workers      []uuid.UUID // everyone with labour recorded on the job
+	Downtimes    []domain.Period
+	Restorations []domain.Period
+	Pauses       []domain.Period
+	Requests     []Request // still open
+}
+
+// JobRows adds those details with a fixed number of queries.
+func (s *Store) JobRows(ctx context.Context, jobs []WorkOrder) ([]JobRow, error) {
+	rows, at, ids := make([]JobRow, len(jobs)), map[uuid.UUID]*JobRow{}, make([]uuid.UUID, len(jobs))
+	for i, w := range jobs {
+		rows[i].WorkOrder, ids[i], at[w.ID] = w, w.ID, &rows[i]
 	}
-	for _, r := range restorations {
-		at[r.WOID].Restorations = append(at[r.WOID].Restorations, r.Period)
+	if len(jobs) == 0 {
+		return rows, nil
 	}
-	for _, r := range pauses {
-		at[r.WOID].Pauses = append(at[r.WOID].Pauses, r.Period)
+	db := s.db.WithContext(ctx)
+	var crew []struct {
+		WOID uuid.UUID `gorm:"column:wo_id"`
+		CrewMember
 	}
-	return
+	if err := db.Raw("SELECT c.wo_id, c.user_id, u.name, c.role FROM work_order_assignments c JOIN users u ON u.id = c.user_id WHERE c.wo_id IN ? ORDER BY c.role, u.name", ids).Scan(&crew).Error; err != nil {
+		return nil, err
+	}
+	for _, c := range crew {
+		at[c.WOID].Crew = append(at[c.WOID].Crew, c.CrewMember)
+	}
+	var workers []struct {
+		WOID   uuid.UUID `gorm:"column:wo_id"`
+		UserID uuid.UUID
+	}
+	if err := db.Raw("SELECT DISTINCT wo_id, user_id FROM work_logs WHERE wo_id IN ?", ids).Scan(&workers).Error; err != nil {
+		return nil, err
+	}
+	for _, w := range workers {
+		at[w.WOID].Workers = append(at[w.WOID].Workers, w.UserID)
+	}
+	var requests []struct {
+		WOID uuid.UUID `gorm:"column:wo_id"`
+		Request
+	}
+	if err := db.Raw(`SELECT r.wo_id, r.id, r.kind, r.requested_by, u.name AS requested_by_name, r.reason, r.created_at FROM work_order_requests r JOIN users u ON u.id = r.requested_by
+		WHERE r.wo_id IN ? AND r.status = 'open'`, ids).Scan(&requests).Error; err != nil {
+		return nil, err
+	}
+	for _, r := range requests {
+		at[r.WOID].Requests = append(at[r.WOID].Requests, r.Request)
+	}
+	downtimes, err := s.periods(ctx, "downtime_events", ids)
+	if err != nil {
+		return nil, err
+	}
+	restorations, err := s.periods(ctx, "restoration_periods", ids)
+	if err != nil {
+		return nil, err
+	}
+	pauses, err := s.periods(ctx, "sla_pauses", ids)
+	for id, r := range at {
+		r.Downtimes, r.Restorations, r.Pauses = downtimes[id], restorations[id], pauses[id]
+	}
+	return rows, err
 }
 
 // ReportMachine is a machine in the report, with the hours of the period that have passed.

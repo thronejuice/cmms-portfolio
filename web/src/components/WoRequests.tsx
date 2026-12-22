@@ -2,9 +2,10 @@
 import { useState } from "react";
 import { useApp } from "./AppProvider";
 import { Btn, Card, Field, Pick, inputCls } from "./ui";
-import { ASSETS, userName } from "@/mock/data";
+import { activeAssets, userName } from "@/lib/directory";
 import { authorityFor, canAskHelp, canComment, canRecord } from "@/lib/engine";
 import { isCancellable, isVoid } from "@/lib/workflow";
+import { HTTP } from "@/lib/mode";
 import { fmtDateTime, fromInput, toInput } from "@/lib/time";
 import type { WorkOrder } from "@/lib/types";
 
@@ -20,8 +21,9 @@ function Ask({ button, label, confirm, onSend }: { button: string; label: string
 
 /** Open requests on this job, with the answer buttons for whoever may answer. */
 export function RequestBanners({ wo }: P) {
-  const { user, db, now, act } = useApp(); const sup = !!authorityFor(db, user!.id, now, ["supervisor"]); const prod = !!authorityFor(db, user!.id, now, ["prod_supervisor"]);
+  const { user, db, now, act } = useApp(); const sup = !!authorityFor(db, user!.id, now, ["supervisor"], wo); const prod = !!authorityFor(db, user!.id, now, ["prod_supervisor"], wo);
   const editEta = wo.status === "WaitingParts" && canRecord(db, wo, user!.id, now); const [eta, setEta] = useState("");
+  const paused = wo.pauses?.find((p) => !p.end);
   const box = "space-y-2 rounded-lg border p-3 text-sm";
   return (<>
     {wo.help && <div className={`${box} border-orange-300 bg-orange-50`}><p><b>{userName(wo.help.by)} {wo.help.kind === "help" ? "ขอคนช่วย" : "ขอส่งต่องาน"}</b>: {wo.help.reason}</p>{sup && <p className="text-slate-600">เลือกช่างด้านล่างแล้วบันทึก คำขอจะปิดให้เอง</p>}
@@ -32,7 +34,12 @@ export function RequestBanners({ wo }: P) {
     {wo.status === "WaitingParts" && <div className={`${box} border-amber-300 bg-amber-50`}><p><b>คาดว่าได้อะไหล่:</b> {wo.partsEta ? fmtDateTime(wo.partsEta) : "ยังไม่ระบุ"}{wo.partsEta && wo.partsEta <= now && " (ถึงเวลาแล้ว)"}</p>
       {editEta && <div className="flex flex-wrap items-end gap-2"><Field label={wo.partsEta ? "แก้เวลา" : "ระบุเวลา"}><input type="datetime-local" min={toInput(now)} value={eta} onChange={(e) => setEta(e.target.value)} className={inputCls} /></Field><Btn variant="ghost" disabled={!eta} onClick={async () => { if (await act({ type: "partsEta", id: wo.id, eta: fromInput(eta) }, "บันทึกเวลาแล้ว")) setEta(""); }}>บันทึกเวลา</Btn></div>}</div>}
     {wo.status === "WaitingProduction" && <div className={`${box} border-amber-300 bg-amber-50`}><p>{wo.productionReadyAt ? <><b>ฝ่ายผลิตพร้อมแล้ว</b> ตั้งแต่ {fmtDateTime(wo.productionReadyAt)} ช่างซ่อมต่อได้</> : <b>ช่างรอฝ่ายผลิตปล่อยเครื่อง</b>}</p>
-      {prod && !wo.productionReadyAt && <Btn onClick={() => act({ type: "productionReady", id: wo.id }, "แจ้งช่างแล้ว")}>ฝ่ายผลิตพร้อมแล้ว</Btn>}</div>}
+      {prod && !wo.productionReadyAt && <Btn onClick={() => act({ type: "productionReady", id: wo.id }, "แจ้งช่างแล้ว")}>ฝ่ายผลิตพร้อมแล้ว</Btn>}
+      {paused ? <p>⏸ หยุดนับ Restoration SLA ตั้งแต่ {fmtDateTime(paused.start)} อนุมัติโดย {paused.approvedBy}</p>
+        : wo.pauseRequest ? <><p><b>{userName(wo.pauseRequest.by)} ขอหยุดนับ Restoration SLA</b> ตั้งแต่ {fmtDateTime(wo.pauseRequest.at)}: {wo.pauseRequest.reason}</p>
+          {prod && wo.pauseRequest.by !== user!.id && <div className="flex flex-wrap gap-2"><Btn onClick={() => act({ type: "approvePause", id: wo.id }, "หยุดนับ SLA แล้ว")}>อนุมัติหยุดนับ</Btn>
+            <Ask button="ไม่อนุมัติ" label="เหตุผลที่ไม่อนุมัติ" confirm="แจ้งช่าง" onSend={(reason) => act({ type: "declinePause", id: wo.id, reason }, "แจ้งช่างแล้ว")} /></div>}</>
+        : HTTP && !wo.productionReadyAt && canRecord(db, wo, user!.id, now) && <Ask button="ขอหยุดนับ SLA" label="เหตุผลที่ต้องรอฝ่ายผลิต" confirm="ส่งให้ฝ่ายผลิตอนุมัติ" onSend={(reason) => act({ type: "requestPause", id: wo.id, reason }, "ส่งคำขอถึงฝ่ายผลิตแล้ว")} />}</div>}
   </>);
 }
 
@@ -48,9 +55,9 @@ export function RequestButtons({ wo }: P) {
 
 export function CorrectAsset({ wo }: P) {
   const { user, db, now, act } = useApp(); const [open, setOpen] = useState(false); const [asset, setAsset] = useState(""); const [reason, setReason] = useState("");
-  if (isVoid(wo.status) || wo.status === "Closed" || wo.type !== "BM" || !authorityFor(db, user!.id, now, ["supervisor"])) return null;
+  if (isVoid(wo.status) || wo.status === "Closed" || wo.type !== "BM" || !authorityFor(db, user!.id, now, ["supervisor"], wo)) return null;
   if (!open) return <Btn variant="ghost" className="mt-3 w-full" onClick={() => setOpen(true)}>แก้เครื่องที่แจ้งผิด</Btn>;
-  return <div className="mt-3 space-y-3 rounded-lg border border-slate-300 bg-slate-50 p-3"><Field label="เครื่องที่ถูกต้อง"><Pick value={asset} onChange={setAsset} options={ASSETS.filter((a) => a.id !== wo.assetId).map((a) => [a.id, `${a.code} · ${a.name}`])} /></Field>
+  return <div className="mt-3 space-y-3 rounded-lg border border-slate-300 bg-slate-50 p-3"><Field label="เครื่องที่ถูกต้อง"><Pick value={asset} onChange={setAsset} options={activeAssets().filter((a) => a.id !== wo.assetId).map((a) => [a.id, `${a.code} · ${a.name}`])} /></Field>
     <Field label="เหตุผลที่แก้ *"><input value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls} /></Field>
     <div className="flex gap-2"><Btn disabled={!asset || !reason.trim()} onClick={async () => { if (await act({ type: "correctAsset", id: wo.id, assetId: asset, reason }, "แก้เครื่องแล้ว")) { setOpen(false); setAsset(""); setReason(""); } }}>บันทึกเครื่อง</Btn><Btn variant="ghost" onClick={() => setOpen(false)}>ไม่ทำ</Btn></div></div>;
 }

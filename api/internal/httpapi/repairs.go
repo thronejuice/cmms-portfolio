@@ -47,6 +47,11 @@ func (s *server) listTechnicians(c *fiber.Ctx) error {
 	return reply(c, fiber.StatusOK, fiber.Map{"items": filled(list)}, err)
 }
 
+func (s *server) listWorkforce(c *fiber.Ctx) error {
+	list, err := s.svc.Workforce(c.UserContext(), actor(c))
+	return reply(c, fiber.StatusOK, fiber.Map{"items": filled(list)}, err)
+}
+
 func (s *server) listActings(c *fiber.Ctx) error {
 	n, size, err := page(c)
 	if err != nil {
@@ -98,6 +103,6 @@ func filled[T any](list []T) []T {
 
 func tidyJob(d service.WorkOrderDetail) service.WorkOrderDetail {
 	d.SLA, d.Crew, d.Downtimes, d.WorkLogs = filled(d.SLA), filled(d.Crew), filled(d.Downtimes), filled(d.WorkLogs)
-	d.Parts, d.Comments, d.Attachments, d.SLAPauses = filled(d.Parts), filled(d.Comments), filled(d.Attachments), filled(d.SLAPauses)
+	d.Parts, d.Comments, d.Attachments, d.SLAPauses, d.Duplicates = filled(d.Parts), filled(d.Comments), filled(d.Attachments), filled(d.SLAPauses), filled(d.Duplicates)
 	return d
 }

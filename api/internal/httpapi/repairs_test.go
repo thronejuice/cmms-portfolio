@@ -559,3 +559,67 @@ func TestActing(t *testing.T) {
 	e.exec("UPDATE users SET status = 'inactive' WHERE employee_code = 'M3001'")
 	p.operator.want(404, "not_found", "GET", job(hidden), nil)
 }
+
+// A list carries enough to show whose turn it is, without opening each job.
+func TestJobRows(t *testing.T) {
+	e := setup(t)
+	p := e.people()
+	id := p.testing(nil)
+	p.tech.do(id, "request-help", M{"kind": "help", "reason": "ยกของหนัก"})
+	row := func(c *client, query string) M {
+		t.Helper()
+		return c.first("/api/v1/work-orders?" + query)
+	}
+	tech := e.userID("M2001")
+	r := row(p.boss, "technician_id="+tech)
+	if r["id"] != id || len(r["downtimes"].([]any)) != 1 || r["help_request"].(M)["reason"] != "ยกของหนัก" || r["cancel_request"] != nil || r["crew"].([]any)[0].(M)["user_id"] != tech || clock(r, "restoration") != "0/240 ok" {
+		t.Error(r)
+	}
+	if n := p.boss.want(200, "", "GET", "/api/v1/work-orders?technician_id="+e.userID("M2002"), nil)["total"]; n != 0.0 {
+		t.Error("jobs of the other technician:", n)
+	}
+	// Somebody who worked on the job still counts after it is handed over.
+	from := time.Now().Add(-time.Hour)
+	p.tech.do(id, "work-logs", M{"activity": "ถอด", "started_at": from, "ended_at": from.Add(time.Minute)})
+	p.boss.do(id, "assignments", M{"lead_id": e.userID("M2002")})
+	if r = row(p.boss, "status=Testing"); fmt.Sprint(r["worker_ids"]) != "["+tech+"]" || r["lead_id"] == tech || r["help_request"] != nil {
+		t.Error(r)
+	}
+	// Copies are listed on the job itself.
+	copied := p.boss.opened(nil)
+	p.boss.to(copied["id"], "Duplicate", M{"duplicate_of_id": id})
+	if d := p.boss.want(200, "", "GET", job(id), nil)["duplicates"].([]any); len(d) != 1 || d[0].(M)["no"] != copied["no"] {
+		t.Error(d)
+	}
+	if r = row(p.boss, "status=Duplicate"); len(r["sla"].([]any)) != 0 {
+		t.Error("a duplicate has no SLA:", r["sla"])
+	}
+	if a := e.login("M4001").first("/api/v1/audit-logs?entity_type=work_order"); a["entity_name"] != copied["no"] {
+		t.Error(a)
+	}
+}
+
+func TestWorkforce(t *testing.T) {
+	e := setup(t)
+	p := e.people()
+	names := func(c *client) string {
+		t.Helper()
+		return fmt.Sprint(field(c.want(200, "", "GET", "/api/v1/technicians", nil), "employee_code"))
+	}
+	if got := names(p.boss); got != "[M2001 M2002]" { // the one on duty first
+		t.Error(got)
+	}
+	e.exec("UPDATE user_scopes SET area_id = l.area_id, line_id = l.id FROM production_lines l WHERE l.code = 'LN02' AND user_id = $1", e.userID("M2002"))
+	e.exec("UPDATE user_scopes SET area_id = l.area_id, line_id = l.id FROM production_lines l WHERE l.code = 'LN01' AND user_id = $1", e.userID("M3001"))
+	if got := names(p.boss); got != "[M2001]" {
+		t.Error("supervisor of LN01 sees", got)
+	}
+	// A technician sees the list only while standing in for somebody.
+	p.manager.want(201, "", "POST", "/api/v1/actings", M{"deputy_id": e.userID("M2001"), "starts_at": time.Now().Add(-time.Minute), "ends_at": time.Now().Add(time.Hour)})
+	if got := names(p.tech); got != "[M2001 M2002]" {
+		t.Error("deputy sees", got)
+	}
+	if a := p.manager.first("/api/v1/actings"); a["created_by_name"] != "ปราณี มั่นคง" {
+		t.Error(a)
+	}
+}

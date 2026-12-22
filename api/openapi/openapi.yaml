@@ -402,6 +402,7 @@ paths:
         - { name: priority, in: query, schema: { $ref: "#/components/schemas/Priority" } }
         - { name: asset_id, in: query, schema: { type: string, format: uuid } }
         - { name: line_id, in: query, schema: { type: string, format: uuid } }
+        - { name: technician_id, in: query, description: Only the jobs this technician works on, schema: { type: string, format: uuid } }
         - { name: assigned, in: query, description: Only the jobs this person works on, schema: { type: boolean, default: false } }
         - { name: mine, in: query, description: Only the jobs this person reported, schema: { type: boolean, default: false } }
         - { $ref: "#/components/parameters/Page" }
@@ -414,7 +415,7 @@ paths:
               schema:
                 allOf:
                   - $ref: "#/components/schemas/PageInfo"
-                  - { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/WorkOrder" } } } }
+                  - { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/WorkOrderRow" } } } }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
@@ -858,6 +859,17 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
+  /api/v1/technicians:
+    get:
+      operationId: listWorkforce
+      tags: [work-orders]
+      description: "Technicians on the lines the person may see, those on duty with the least work first. Not for operators and technicians, unless they stand in for somebody."
+      responses:
+        "200":
+          description: Technicians
+          content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Technician" } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
   /api/v1/actings:
     get:
       operationId: listActings
@@ -1402,11 +1414,24 @@ components:
       allOf:
         - $ref: "#/components/schemas/WorkOrder"
         - { type: object, required: [sla], properties: { sla: { type: array, items: { $ref: "#/components/schemas/SlaMeter" } } } }
+    WorkOrderRow:
+      allOf:
+        - $ref: "#/components/schemas/WorkOrder"
+        - type: object
+          required: [sla, crew, worker_ids, downtimes, cancel_request, help_request, pause_request]
+          properties:
+            sla: { type: array, items: { $ref: "#/components/schemas/SlaMeter" } }
+            crew: { type: array, items: { $ref: "#/components/schemas/CrewMember" } }
+            worker_ids: { type: array, description: Everyone with labour recorded on the job, items: { type: string, format: uuid } }
+            downtimes: { type: array, items: { $ref: "#/components/schemas/Period" } }
+            cancel_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
+            help_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
+            pause_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
     WorkOrderDetail:
       allOf:
         - $ref: "#/components/schemas/WorkOrder"
         - type: object
-          required: [sla_target, sla, crew, downtimes, work_logs, parts, comments, events, attachments, cancel_request, help_request, sla_pauses, pause_request]
+          required: [sla_target, sla, crew, downtimes, work_logs, parts, comments, events, attachments, cancel_request, help_request, sla_pauses, pause_request, duplicates]
           properties:
             sla_target: { $ref: "#/components/schemas/SlaTarget" }
             sla: { type: array, items: { $ref: "#/components/schemas/SlaMeter" } }
@@ -1421,6 +1446,7 @@ components:
             sla_pauses: { type: array, items: { $ref: "#/components/schemas/SlaPause" } }
             pause_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
             help_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
+            duplicates: { type: array, description: Reports closed as copies of this job, items: { type: object, required: [id, no], properties: { id: { type: string, format: uuid }, no: { type: string } } } }
     WorkOrderEvent:
       type: object
       additionalProperties: false
@@ -1545,13 +1571,14 @@ components:
     Technician:
       type: object
       additionalProperties: false
-      required: [user_id, employee_code, name, on_duty, open_jobs]
+      required: [user_id, employee_code, name, on_duty, open_jobs, scopes]
       properties:
         user_id: { type: string, format: uuid }
         employee_code: { type: string }
         name: { type: string }
         on_duty: { type: boolean }
         open_jobs: { type: integer }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
     Person:
       type: object
       additionalProperties: false
@@ -1563,7 +1590,7 @@ components:
     Acting:
       type: object
       additionalProperties: false
-      required: [id, principal_id, principal_name, deputy_id, deputy_name, starts_at, ends_at, cancelled_at]
+      required: [id, principal_id, principal_name, deputy_id, deputy_name, starts_at, ends_at, cancelled_at, created_by_name]
       properties:
         id: { type: string, format: uuid }
         principal_id: { type: string, format: uuid }
@@ -1573,6 +1600,7 @@ components:
         starts_at: { type: string, format: date-time }
         ends_at: { type: string, format: date-time }
         cancelled_at: { type: string, format: date-time, nullable: true }
+        created_by_name: { type: string }
     ActingInput:
       type: object
       additionalProperties: false
@@ -1650,7 +1678,7 @@ components:
     AuditLog:
       type: object
       additionalProperties: false
-      required: [id, at, actor_id, actor_name, on_behalf_of_id, on_behalf_of_name, entity_type, entity_id, action, before, after]
+      required: [id, at, actor_id, actor_name, on_behalf_of_id, on_behalf_of_name, entity_type, entity_id, entity_name, action, before, after]
       properties:
         id: { type: integer, format: int64 }
         at: { type: string, format: date-time }
@@ -1660,6 +1688,7 @@ components:
         on_behalf_of_name: { type: string, nullable: true }
         entity_type: { type: string }
         entity_id: { type: string }
+        entity_name: { type: string, nullable: true, description: "The job number, machine code or name behind the ID" }
         action: { type: string }
         before: { type: object, nullable: true }
         after: { type: object, nullable: true }

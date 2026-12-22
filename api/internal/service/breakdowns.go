@@ -50,11 +50,71 @@ type WorkOrderDetail struct {
 	HelpRequest   *repo.Request         `json:"help_request"`
 	SLAPauses     []repo.SLAPause       `json:"sla_pauses"`
 	PauseRequest  *repo.Request         `json:"pause_request"`
+	Duplicates    []repo.JobRef         `json:"duplicates"`
 }
 
-func (s *Service) WorkOrders(ctx context.Context, by Actor, f repo.WorkOrderFilter, limit, offset int) ([]repo.WorkOrder, int64, error) {
+// JobRow is a job in a list.
+type JobRow struct {
+	repo.WorkOrder
+	SLA           []domain.Meter    `json:"sla"`
+	Crew          []repo.CrewMember `json:"crew"`
+	WorkerIDs     []uuid.UUID       `json:"worker_ids"`
+	Downtimes     []domain.Period   `json:"downtimes"`
+	CancelRequest *repo.Request     `json:"cancel_request"`
+	HelpRequest   *repo.Request     `json:"help_request"`
+	PauseRequest  *repo.Request     `json:"pause_request"`
+}
+
+func (s *Service) WorkOrders(ctx context.Context, by Actor, f repo.WorkOrderFilter, limit, offset int) ([]JobRow, int64, error) {
 	f.Q = strings.TrimSpace(f.Q)
-	return s.store.WorkOrders(ctx, by.Reach(), f, limit, offset)
+	jobs, total, err := s.store.WorkOrders(ctx, by.Reach(), f, limit, offset)
+	if err != nil {
+		return nil, 0, err
+	}
+	rows, err := s.store.JobRows(ctx, jobs)
+	if err != nil {
+		return nil, 0, err
+	}
+	now, err := s.store.Now(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	versions, out := slaVersions{}, make([]JobRow, len(rows))
+	for i, r := range rows {
+		x := JobRow{WorkOrder: r.WorkOrder, Crew: r.Crew, WorkerIDs: r.Workers, Downtimes: r.Downtimes}
+		if !r.Status.IsVoid() {
+			v, err := versions.get(ctx, s.store, r.SLAVersionID)
+			if err != nil {
+				return nil, 0, err
+			}
+			x.SLA = domain.Meters(targetFor(v, r.Priority), r.ReportedAt, r.AcknowledgedAt, r.ArrivedAt, r.Restorations, r.Pauses, now)
+		}
+		for _, q := range r.Requests {
+			switch q.Kind {
+			case "cancel":
+				x.CancelRequest = &q
+			case "sla_pause":
+				x.PauseRequest = &q
+			default:
+				x.HelpRequest = &q
+			}
+		}
+		out[i] = x
+	}
+	return out, total, nil
+}
+
+// slaVersions keeps the versions already read, because most jobs in a list share one.
+type slaVersions map[uuid.UUID]repo.SLAVersion
+
+func (m slaVersions) get(ctx context.Context, st *repo.Store, id uuid.UUID) (v repo.SLAVersion, err error) {
+	v, ok := m[id]
+	if !ok {
+		if v, err = st.SLAVersion(ctx, id); err == nil {
+			m[id] = v
+		}
+	}
+	return
 }
 
 func (s *Service) WorkOrder(ctx context.Context, by Actor, id uuid.UUID) (WorkOrderDetail, error) {
@@ -99,7 +159,10 @@ func detail(ctx context.Context, st *repo.Store, scopes authz.Scopes, id uuid.UU
 	if d.SLAPauses, err = st.Pauses(ctx, id); err != nil {
 		return
 	}
-	d.PauseRequest, err = st.OpenRequest(ctx, id, "sla_pause")
+	if d.PauseRequest, err = st.OpenRequest(ctx, id, "sla_pause"); err != nil {
+		return
+	}
+	d.Duplicates, err = st.Duplicates(ctx, id)
 	return
 }
 

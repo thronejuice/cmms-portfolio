@@ -1,5 +1,5 @@
 import type { AuditEntry, WorkOrder } from "./types";
-import { assetById, userName } from "@/mock/data";
+import { assetById, userName } from "@/lib/directory";
 import { computeSla, downtimeMin } from "./sla";
 import { handsOnMin } from "./kpi";
 import { STATUS_LABEL } from "./workflow";

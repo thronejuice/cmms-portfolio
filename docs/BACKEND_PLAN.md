@@ -1,9 +1,9 @@
 # Backend Plan — Go Fiber API
 
 > ข้อมูลและตัวเลขในเอกสารนี้เป็นสมมติสำหรับ portfolio · กฎธุรกิจอ้างอิง [PLAN.md](PLAN.md) §2
-> **สถานะ:** B0–B6 ทำแล้ว (โค้ดอยู่ใน `api/`) · B7 ยังไม่เริ่ม · เว็บยังใช้ข้อมูลจำลองจนถึง B7
+> **สถานะ:** B0–B7 ทำแล้ว ยกเว้น **UAT กับผู้ใช้จริง ซึ่งยังไม่ได้ทำ** · เว็บใช้ API จริงเมื่อ build ด้วย `NEXT_PUBLIC_API_MODE=http` · demo สาธารณะยังใช้ข้อมูลจำลอง
 
-### จุดที่ทำต่างจากแผนเดิม (B0–B6)
+### จุดที่ทำต่างจากแผนเดิม (B0–B7)
 
 - **OpenAPI 3.0.3** แทน 3.1 เพราะเครื่องมือฝั่ง Go ที่ใช้ตรวจ response ใน test รองรับเต็มที่กว่า
 - **test กับฐานข้อมูล** ใช้ PostgreSQL จาก `TEST_DATABASE_URL` และสร้างฐานใหม่ให้ทุก test แทน testcontainers
@@ -27,6 +27,9 @@
 - **SLA:** ตัวคำนวณ (`internal/domain/sla.go`) ทำใน B4 เพราะต้องใช้ตอนปิดงาน
 - **รายงานรวมเป็น endpoint เดียว (B6)** `GET /reports/kpis` ให้ KPI ช่วงที่เลือก ช่วงก่อนหน้า รายวัน และ Pareto ในครั้งเดียว แทน `/reports/downtime` และ `/reports/pareto` · `GET /dashboard` ให้สถานะตอนนี้
 - **KPI คำนวณใน Go** จากใบงานชุดเดียวกับที่ export จึงตรงกันเสมอ และใช้สูตร SLA เดียวกับในใบงาน · จำกัด 366 วันและ 20,000 ใบต่อครั้ง รวมช่วงก่อนหน้า
+- **เว็บกับ API (B7)** รายการใบงานส่ง SLA ทีมช่าง และคำขอที่ค้างมาด้วย เว็บจึงบอกได้ว่ารอใครโดยไม่ต้องเปิดทีละใบ · เว็บแสดงปุ่มตามบทบาทและขอบเขต แต่ API ตรวจซ้ำทุกครั้ง
+- **ใช้ Caddy แทน nginx** เพราะออกและต่ออายุใบรับรอง HTTPS เอง · `/api` วิ่งตรงเข้า API และเว็บอยู่โดเมนเดียวกัน จึงไม่ต้องเปิด CORS
+- **ยังไม่มีหน้าจอ** เพิ่มโรงงาน/ไลน์/เครื่อง ตัวเลือกความเสีย และตั้ง SLA เวอร์ชันใหม่ · ทำผ่าน API ตาม [DEPLOY.md](DEPLOY.md)
 - **ช่วงรายงาน** เลือกเป็นวันตามปฏิทินของโรงงาน นับใบตามวันที่แจ้ง และ downtime ทั้งใบอยู่ในวันนั้น · demo ใช้ N วันย้อนหลังจากเวลาปัจจุบัน
 - **PDF** ใช้ฟอนต์ Sarabun (OFL) และจัดวรรณยุกต์ไทยเอง เพราะไลบรารี PDF ของ Go ไม่ทำให้ · มีเฉพาะคอลัมน์หลัก ข้อมูลครบอยู่ใน CSV และ XLSX
 - **ไม่มีตาราง `jobs` (B5)** งานเบื้องหลังมีแค่แจ้งเตือน SLA (ทุก 30 วินาที) และล้าง session กับ `login_attempts` เก่า (ทุกชั่วโมง) ซึ่งคำนวณใหม่จากข้อมูลจริงทุกรอบ จึงไม่ต้องมีคิว · เพิ่มเมื่อต้องส่งออกนอกระบบ เช่น Web Push หรืออีเมล
@@ -198,7 +201,7 @@ HTTPS (nginx) · cookie HttpOnly/Secure/SameSite · CSRF · rate limit login แ
 | **B4 Work order engine** ✅ (≈3 สัปดาห์) | workflow service ครบ 16 สถานะ, assignments, work logs, labor, parts, downtime, waiting periods, classification, verification, close/reopen | transition ผิดถูกปฏิเสธ · ปิดงานถูกบล็อกเมื่อข้อมูลไม่ครบ · concurrency ปลอดภัย |
 | **B5 SLA engine & jobs** ✅ (≈2 สัปดาห์) | pure SLA calc, scheduler + jobs queue, escalation 50/80/เกิน, breach reason, pause+approval | เหตุการณ์ SLA ตรงตัวอย่าง (P1 60 นาที → 30/48/60) · ไม่ส่งซ้ำ · หลาย instance ไม่ซ้ำ |
 | **B6 KPI & reports** ✅ (≈2 สัปดาห์) | KPI endpoints, dashboard data, export CSV/XLSX/PDF | KPI ตรงตัวอย่างคำนวณ · export ตรงกับข้อมูลต้นทาง |
-| **B7 Integrate & harden** (≈2 สัปดาห์) | เปลี่ยน web เป็น `NEXT_PUBLIC_API_MODE=http`, E2E, security review, backup/restore, เอกสาร deploy | UAT pilot ผ่าน · ไม่มี critical security/data-integrity defect |
+| **B7 Integrate & harden** ✅ เหลือ UAT (≈2 สัปดาห์) | เปลี่ยน web เป็น `NEXT_PUBLIC_API_MODE=http`, E2E, security review, backup/restore, เอกสาร deploy | UAT pilot ผ่าน · ไม่มี critical security/data-integrity defect |
 
 รวมประมาณ 14–16 สัปดาห์สำหรับ backend ของ Release 1 ถ้าทีม 2–3 คนทำคู่ขนานกับ frontend (ประมาณการ ไม่ใช่คำมั่น) — ปรับให้สอดคล้องกับ "Release 1 ≈ 8–10 สัปดาห์" ใน PLAN.md เมื่อทีมและขอบเขต pilot ชัดเจน
 

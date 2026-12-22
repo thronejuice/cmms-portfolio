@@ -3,7 +3,7 @@ import Link from "next/link";
 import clsx from "clsx";
 import { useApp } from "./AppProvider";
 import { PriorityBadge, SLA_TEXT, StatusBadge, Table } from "./ui";
-import { assetById, userName } from "@/mock/data";
+import { assetById, userName } from "@/lib/directory";
 import { downtimeMin, fmtMin, worstMeter } from "@/lib/sla";
 import type { WorkOrder } from "@/lib/types";
 import type { Todo } from "@/lib/todos";

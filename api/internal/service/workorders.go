@@ -396,7 +396,33 @@ func (s *Service) Technicians(ctx context.Context, by Actor, id uuid.UUID) ([]re
 	if err != nil {
 		return nil, err
 	}
-	return s.store.Technicians(ctx, ids)
+	return s.technicians(ctx, func(id uuid.UUID, _ authz.Scopes) bool { return slices.Contains(ids, id) })
+}
+
+// Workforce lists the technicians who work anywhere the caller may look, for those who follow the work of others.
+func (s *Service) Workforce(ctx context.Context, by Actor) ([]repo.Technician, error) {
+	if !by.Can(authz.ReportRead) && len(by.Actings) == 0 {
+		return nil, ErrForbidden
+	}
+	return s.technicians(ctx, func(_ uuid.UUID, scopes authz.Scopes) bool { return scopes.Overlap(by.Reach()) })
+}
+
+func (s *Service) technicians(ctx context.Context, pick func(uuid.UUID, authz.Scopes) bool) ([]repo.Technician, error) {
+	scopes, err := s.store.TechnicianScopes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ids []uuid.UUID
+	for id, x := range scopes {
+		if pick(id, x) {
+			ids = append(ids, id)
+		}
+	}
+	list, err := s.store.Technicians(ctx, ids)
+	for i := range list {
+		list[i].Scopes = scopes[list[i].UserID]
+	}
+	return list, err
 }
 
 // ---- the workflow

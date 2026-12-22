@@ -57,6 +57,7 @@ type AuditLog struct {
 	IP             string          `gorm:"column:ip"`
 	ActorName      string          `gorm:"->;-:migration"`
 	OnBehalfOfName *string         `gorm:"->;-:migration"`
+	EntityName     *string         `gorm:"->;-:migration"` // what people call it: a job number, a machine code, a name
 }
 
 type Store struct{ db *gorm.DB }
@@ -283,7 +284,7 @@ func (s *Store) SeedPlant(ctx context.Context, plantCode, plantName, areaCode, a
 // ---- audit
 
 func (s *Store) AddAudit(ctx context.Context, a AuditLog) error {
-	return s.db.WithContext(ctx).Omit("ID", "At", "ActorName").Create(&a).Error
+	return s.db.WithContext(ctx).Omit("ID", "At", "ActorName", "EntityName").Create(&a).Error
 }
 
 type AuditFilter struct {
@@ -311,7 +312,9 @@ func (s *Store) ListAudit(ctx context.Context, scopes authz.Scopes, f AuditFilte
 	if err = db.Count(&total).Error; err != nil {
 		return
 	}
-	err = db.Select("audit_logs.*, coalesce(u.name, '') AS actor_name, b.name AS on_behalf_of_name").Joins("LEFT JOIN users u ON u.id = actor_id LEFT JOIN users b ON b.id = on_behalf_of_id").
+	err = db.Select(`audit_logs.*, coalesce(u.name, '') AS actor_name, b.name AS on_behalf_of_name,
+		CASE entity_type WHEN 'work_order' THEN (SELECT wo_no FROM work_orders WHERE id::text = entity_id) WHEN 'asset' THEN (SELECT asset_code FROM assets WHERE id::text = entity_id)
+		WHEN 'user' THEN (SELECT name FROM users WHERE id::text = entity_id) WHEN 'login' THEN entity_id END AS entity_name`).Joins("LEFT JOIN users u ON u.id = actor_id LEFT JOIN users b ON b.id = on_behalf_of_id").
 		Order("audit_logs.id DESC").Limit(limit).Offset(offset).Find(&logs).Error
 	return
 }

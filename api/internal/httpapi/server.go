@@ -108,6 +108,7 @@ func New(svc *service.Service, cfg config.Config) *fiber.App {
 	v1.Get("/attachments/:id", s.signedIn, can(authz.WorkOrderRead), s.getPhoto)
 	v1.Get("/notifications", s.signedIn, can(authz.WorkOrderRead), s.listNotifications)
 	v1.Post("/notifications/read", s.signedIn, can(authz.WorkOrderRead), s.markRead)
+	v1.Get("/technicians", s.signedIn, can(authz.WorkOrderRead), s.listWorkforce)
 	v1.Get("/actings", s.signedIn, can(authz.WorkOrderRead), s.listActings)
 	v1.Get("/actings/deputies", s.signedIn, can(authz.ActingManage), s.listDeputies)
 	v1.Post("/actings", s.signedIn, can(authz.ActingManage), s.createActing)

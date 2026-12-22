@@ -56,3 +56,9 @@ export function computeKpi(all: WorkOrder[], assets: Asset[], f: KpiFilter, now:
     }),
   };
 }
+
+type Computed = ReturnType<typeof computeKpi>;
+/** The numbers without the charts. */
+export type KpiSummary = Omit<Computed, "rows" | "byCategory" | "byCause" | "byLine" | "byAsset" | "daily">;
+/** The API counts the jobs itself and sends no rows. */
+export type Kpi = Omit<Computed, "rows"> & Partial<Pick<Computed, "rows">>;
