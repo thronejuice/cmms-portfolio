@@ -722,6 +722,51 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/request-pause:
+    post:
+      operationId: requestPause
+      tags: [work-orders]
+      description: "While waiting for production, the crew or supervisor asks to stop the restoration clock."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Reason" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/approve-pause:
+    post:
+      operationId: approvePause
+      tags: [work-orders]
+      description: "A production supervisor stops the restoration clock from the time it was asked for. It runs again once production is ready or the repair goes on."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/decline-pause:
+    post:
+      operationId: declinePause
+      tags: [work-orders]
+      description: "A production supervisor keeps the clock running."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Reason" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api/v1/work-orders/{id}/attachments:
     post:
       operationId: addAttachment
@@ -1242,7 +1287,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/WorkOrder"
         - type: object
-          required: [sla_target, sla, crew, downtimes, work_logs, parts, comments, events, attachments, cancel_request, help_request]
+          required: [sla_target, sla, crew, downtimes, work_logs, parts, comments, events, attachments, cancel_request, help_request, sla_pauses, pause_request]
           properties:
             sla_target: { $ref: "#/components/schemas/SlaTarget" }
             sla: { type: array, items: { $ref: "#/components/schemas/SlaMeter" } }
@@ -1254,6 +1299,8 @@ components:
             events: { type: array, items: { $ref: "#/components/schemas/WorkOrderEvent" } }
             attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
             cancel_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
+            sla_pauses: { type: array, items: { $ref: "#/components/schemas/SlaPause" } }
+            pause_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
             help_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
     WorkOrderEvent:
       type: object
@@ -1271,7 +1318,7 @@ components:
       required: [id, kind, requested_by, requested_by_name, reason, created_at]
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string, enum: [cancel, help, handover] }
+        kind: { type: string, enum: [cancel, help, handover, sla_pause] }
         requested_by: { type: string, format: uuid }
         requested_by_name: { type: string }
         reason: { type: string }
@@ -1426,6 +1473,16 @@ components:
         elapsed_minutes: { type: integer }
         state: { type: string, enum: [ok, warning, escalated, breached, met] }
         done: { type: boolean }
+    SlaPause:
+      type: object
+      additionalProperties: false
+      required: [started_at, ended_at, reason, requested_by_name, approved_by_name]
+      properties:
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time, nullable: true }
+        reason: { type: string }
+        requested_by_name: { type: string }
+        approved_by_name: { type: string }
     CrewMember:
       type: object
       additionalProperties: false

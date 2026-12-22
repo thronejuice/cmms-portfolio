@@ -13,7 +13,7 @@ A portfolio project: a Computerized Maintenance Management System (CMMS) built a
 | Phase | State |
 |---|---|
 | Frontend demo (mock data, swappable API layer) | ✅ this repo, `web/` |
-| API: sign-in, roles and scopes, users, audit log, plant layout, machines with QR codes, versioned SLA, breakdown reports with photos, triage, the full repair workflow, acting supervisors, notifications (`api/`) | ✅ phases B0–B4, not connected to the web app yet |
+| API: sign-in, roles and scopes, users, audit log, plant layout, machines with QR codes, versioned SLA, breakdown reports with photos, triage, the full repair workflow, acting supervisors, notifications, SLA alerts and pauses (`api/`) | ✅ phases B0–B5, not connected to the web app yet |
 | Go Fiber API + PostgreSQL (Release 1) | planned — see [docs/PLAN.md](docs/PLAN.md) and [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) |
 
 ## What the demo shows

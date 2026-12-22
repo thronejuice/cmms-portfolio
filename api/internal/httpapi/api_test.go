@@ -39,6 +39,7 @@ type env struct {
 	app    *fiber.App
 	db     *sql.DB
 	router routers.Router
+	svc    *service.Service
 }
 
 // client is one browser: a cookie and a CSRF token.
@@ -86,7 +87,7 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return &env{t, httpapi.New(svc, config.Config{CookieSecure: true, SessionTTL: time.Hour}), db, router}
+	return &env{t, httpapi.New(svc, config.Config{CookieSecure: true, SessionTTL: time.Hour}), db, router, svc}
 }
 
 // call sends JSON and reads JSON.
@@ -351,6 +352,9 @@ func TestPermissionsByRole(t *testing.T) {
 		{"POST", "/api/v1/work-orders/" + nobody + "/correct-asset", M{}, all},
 		{"PUT", "/api/v1/work-orders/" + nobody + "/parts-eta", M{}, all},
 		{"POST", "/api/v1/work-orders/" + nobody + "/production-ready", nil, all},
+		{"POST", "/api/v1/work-orders/" + nobody + "/request-pause", M{}, all},
+		{"POST", "/api/v1/work-orders/" + nobody + "/approve-pause", nil, all},
+		{"POST", "/api/v1/work-orders/" + nobody + "/decline-pause", M{}, all},
 		{"POST", "/api/v1/work-orders/" + nobody + "/approve-unknown-cause", M{}, all},
 		{"GET", "/api/v1/actings", nil, all},
 		{"GET", "/api/v1/actings/deputies", nil, []string{"supervisor", "manager", "prod_supervisor", "admin"}},

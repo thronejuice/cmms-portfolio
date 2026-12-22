@@ -1,9 +1,9 @@
 # Backend Plan — Go Fiber API
 
 > ข้อมูลและตัวเลขในเอกสารนี้เป็นสมมติสำหรับ portfolio · กฎธุรกิจอ้างอิง [PLAN.md](PLAN.md) §2
-> **สถานะ:** B0–B4 ทำแล้ว (โค้ดอยู่ใน `api/`) · B5–B7 ยังไม่เริ่ม · เว็บยังใช้ข้อมูลจำลองจนถึง B7
+> **สถานะ:** B0–B5 ทำแล้ว (โค้ดอยู่ใน `api/`) · B6–B7 ยังไม่เริ่ม · เว็บยังใช้ข้อมูลจำลองจนถึง B7
 
-### จุดที่ทำต่างจากแผนเดิม (B0–B4)
+### จุดที่ทำต่างจากแผนเดิม (B0–B5)
 
 - **OpenAPI 3.0.3** แทน 3.1 เพราะเครื่องมือฝั่ง Go ที่ใช้ตรวจ response ใน test รองรับเต็มที่กว่า
 - **test กับฐานข้อมูล** ใช้ PostgreSQL จาก `TEST_DATABASE_URL` และสร้างฐานใหม่ให้ทุก test แทน testcontainers
@@ -24,10 +24,13 @@
 - **ผู้รักษาการ** ได้เฉพาะบทบาทหัวหน้าบำรุง/ผู้จัดการบำรุง/หัวหน้าฝ่ายผลิตของผู้ที่ตนแทน และใช้ได้บนไลน์ของคนนั้น · ทุกเหตุการณ์และ audit บันทึกว่าทำแทนใคร
 - **ไม่มีตาราง `waiting_periods` และ `production_verifications`** เพราะช่วงรอและผู้ยืนยันเครื่องอ่านได้จาก `work_order_events` · ปิดงาน ยืนยันเครื่อง และเหตุผลเกิน SLA ใช้ `transitions` ตัวเดียว
 - **อะไหล่** บันทึกเป็นยอดรวมต่อรหัส (`PUT …/parts`) แทนการบวกเพิ่ม จึงส่งซ้ำได้และแก้ที่ลงผิดได้ · ยังไม่ตัดสต็อก
-- **SLA:** ตัวคำนวณ (`internal/domain/sla.go`) ทำใน B4 เพราะต้องใช้ตอนปิดงาน · การแจ้งเตือน 50/80/เกิน อยู่ใน B5
+- **SLA:** ตัวคำนวณ (`internal/domain/sla.go`) ทำใน B4 เพราะต้องใช้ตอนปิดงาน
+- **ไม่มีตาราง `jobs` (B5)** งานเบื้องหลังมีแค่แจ้งเตือน SLA (ทุก 30 วินาที) และล้าง session กับ `login_attempts` เก่า (ทุกชั่วโมง) ซึ่งคำนวณใหม่จากข้อมูลจริงทุกรอบ จึงไม่ต้องมีคิว · เพิ่มเมื่อต้องส่งออกนอกระบบ เช่น Web Push หรืออีเมล
+- **กันแจ้งซ้ำ** ด้วยตาราง `sla_alerts` และการล็อกทีละใบงาน แทนล็อกรวมทั้งรอบ จึงรัน API หลายตัวพร้อมกันได้ · ไม่มีตาราง `sla_breaches` เพราะคำนวณได้จากเวลาในใบงาน
+- **หยุดนับ SLA (pause)** เฉพาะ Restoration ระหว่างรอฝ่ายผลิต · ช่างหรือหัวหน้าบำรุงขอ หัวหน้าฝ่ายผลิตอนุมัติ และผู้ขออนุมัติเองไม่ได้ · หยุดนับตั้งแต่**เวลาที่ขอ** และนับต่อเมื่อฝ่ายผลิตกดพร้อมหรือช่างกลับมาซ่อม
 - **"ไม่ทราบสาเหตุ"** เป็นตัวเลือกในรายการสาเหตุรากที่มีเครื่องหมาย `is_unknown` จึงเปลี่ยนชื่อได้โดยกฎไม่พัง
 - **ยังไม่ทำจนกว่าจะมีหน้าจอใช้:** เครื่องแม่-ลูก, ทีมรับผิดชอบ, failure mode, เอกสารเครื่อง
-- **ค้างไว้:** ลบ session และ `login_attempts` เก่า (B5 พร้อม scheduler) · ป้าย "เสียซ้ำ" (B6 พร้อม KPI) · ผู้รักษาการใช้สิทธิ์ได้กับใบงานเท่านั้น ยังดู audit และ SLA แทนไม่ได้ · แก้หรือลบบันทึกแรงงานที่ลงผิดยังไม่ได้
+- **ค้างไว้:** ป้าย "เสียซ้ำ" (B6 พร้อม KPI) · ผู้รักษาการใช้สิทธิ์ได้กับใบงานเท่านั้น ยังดู audit และ SLA แทนไม่ได้ · แก้หรือลบบันทึกแรงงานที่ลงผิดยังไม่ได้
 
 > **ต้นแบบกฎธุรกิจ:** `web/src/lib/engine.ts` และ `engine.test.ts` คือพฤติกรรมที่ตกลงแล้ว ให้ย้ายกรณีทดสอบไปเป็น test ของ `internal/domain`
 
@@ -189,7 +192,7 @@ HTTPS (nginx) · cookie HttpOnly/Secure/SameSite · CSRF · rate limit login แ
 | **B2 Master data** ✅ (≈1–2 สัปดาห์) | plants/areas/lines/assets + QR, failure taxonomy, sequences, SLA configs + escalations (+ versioning) | สร้าง/ค้นหาเครื่อง, QR resolve ถูก, แก้ SLA ไม่กระทบใบเก่า |
 | **B3 Breakdown & Triage** ✅ (≈2 สัปดาห์) | breakdown report (idempotent), ไฟล์ MinIO, triage, duplicate/cancel/reject, notifications + polling | พนักงานผลิตแจ้งได้ · หัวหน้าคัดกรองได้ · ไฟล์ตรวจชนิด/ขนาด/สิทธิ์ |
 | **B4 Work order engine** ✅ (≈3 สัปดาห์) | workflow service ครบ 16 สถานะ, assignments, work logs, labor, parts, downtime, waiting periods, classification, verification, close/reopen | transition ผิดถูกปฏิเสธ · ปิดงานถูกบล็อกเมื่อข้อมูลไม่ครบ · concurrency ปลอดภัย |
-| **B5 SLA engine & jobs** (≈2 สัปดาห์) | pure SLA calc, scheduler + jobs queue, escalation 50/80/เกิน, breach reason, pause+approval | เหตุการณ์ SLA ตรงตัวอย่าง (P1 60 นาที → 30/48/60) · ไม่ส่งซ้ำ · หลาย instance ไม่ซ้ำ |
+| **B5 SLA engine & jobs** ✅ (≈2 สัปดาห์) | pure SLA calc, scheduler + jobs queue, escalation 50/80/เกิน, breach reason, pause+approval | เหตุการณ์ SLA ตรงตัวอย่าง (P1 60 นาที → 30/48/60) · ไม่ส่งซ้ำ · หลาย instance ไม่ซ้ำ |
 | **B6 KPI & reports** (≈2 สัปดาห์) | KPI endpoints, dashboard data, export CSV/XLSX/PDF | KPI ตรงตัวอย่างคำนวณ · export ตรงกับข้อมูลต้นทาง |
 | **B7 Integrate & harden** (≈2 สัปดาห์) | เปลี่ยน web เป็น `NEXT_PUBLIC_API_MODE=http`, E2E, security review, backup/restore, เอกสาร deploy | UAT pilot ผ่าน · ไม่มี critical security/data-integrity defect |
 

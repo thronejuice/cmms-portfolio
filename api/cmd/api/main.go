@@ -7,11 +7,13 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/thronejuice/cmms-portfolio/api/internal/config"
 	"github.com/thronejuice/cmms-portfolio/api/internal/httpapi"
+	"github.com/thronejuice/cmms-portfolio/api/internal/jobs"
 	"github.com/thronejuice/cmms-portfolio/api/internal/repo"
 	"github.com/thronejuice/cmms-portfolio/api/internal/service"
 	"github.com/thronejuice/cmms-portfolio/api/internal/storage"
@@ -40,10 +42,21 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("FILES_DIR: %w", err)
 	}
-	app := httpapi.New(service.New(store, files, cfg.SessionTTL), cfg)
+	svc := service.New(store, files, cfg.SessionTTL)
+	app := httpapi.New(svc, cfg)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	var background sync.WaitGroup
+	defer background.Wait() // before the database closes
 	defer stop()
+	background.Go(func() {
+		jobs.Run(ctx,
+			jobs.Job{Name: "sla_alerts", Every: 30 * time.Second, Run: func(ctx context.Context) (int64, error) {
+				n, err := svc.SendSLAAlerts(ctx)
+				return int64(n), err
+			}},
+			jobs.Job{Name: "clean_up", Every: time.Hour, Run: svc.CleanUp})
+	})
 	failed := make(chan error, 1)
 	go func() { failed <- app.Listen(cfg.Addr) }()
 	slog.Info("api listening", "addr", cfg.Addr)

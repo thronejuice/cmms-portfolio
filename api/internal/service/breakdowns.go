@@ -48,6 +48,8 @@ type WorkOrderDetail struct {
 	Attachments   []repo.Attachment     `json:"attachments"`
 	CancelRequest *repo.Request         `json:"cancel_request"`
 	HelpRequest   *repo.Request         `json:"help_request"`
+	SLAPauses     []repo.SLAPause       `json:"sla_pauses"`
+	PauseRequest  *repo.Request         `json:"pause_request"`
 }
 
 func (s *Service) WorkOrders(ctx context.Context, by Actor, f repo.WorkOrderFilter, limit, offset int) ([]repo.WorkOrder, int64, error) {
@@ -91,7 +93,13 @@ func detail(ctx context.Context, st *repo.Store, scopes authz.Scopes, id uuid.UU
 	if d.CancelRequest, err = st.OpenRequest(ctx, id, "cancel"); err != nil {
 		return
 	}
-	d.HelpRequest, err = st.OpenRequest(ctx, id, "help", "handover")
+	if d.HelpRequest, err = st.OpenRequest(ctx, id, "help", "handover"); err != nil {
+		return
+	}
+	if d.SLAPauses, err = st.Pauses(ctx, id); err != nil {
+		return
+	}
+	d.PauseRequest, err = st.OpenRequest(ctx, id, "sla_pause")
 	return
 }
 
@@ -113,8 +121,16 @@ func measure(ctx context.Context, st *repo.Store, w repo.WorkOrder) (meters []do
 	if err != nil {
 		return
 	}
+	paused, err := st.Pauses(ctx, w.ID)
+	if err != nil {
+		return
+	}
+	pauses := make([]domain.Period, len(paused))
+	for i, p := range paused {
+		pauses[i] = p.Period
+	}
 	now, err := st.Now(ctx)
-	return domain.Meters(target, w.ReportedAt, w.AcknowledgedAt, w.ArrivedAt, periods, now), target, err
+	return domain.Meters(target, w.ReportedAt, w.AcknowledgedAt, w.ArrivedAt, periods, pauses, now), target, err
 }
 
 type Report struct {

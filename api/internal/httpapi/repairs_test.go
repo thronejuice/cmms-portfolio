@@ -58,9 +58,10 @@ func (e *env) wait(id any, minutes int) {
 	by := fmt.Sprintf("%d minutes", minutes)
 	e.exec(`UPDATE work_orders SET detected_at = detected_at - $2::interval, reported_at = reported_at - $2::interval, acknowledged_at = acknowledged_at - $2::interval,
 		arrived_at = arrived_at - $2::interval, restored_at = restored_at - $2::interval WHERE id = $1`, id, by)
-	for _, table := range []string{"downtime_events", "restoration_periods"} {
+	for _, table := range []string{"downtime_events", "restoration_periods", "sla_pauses"} {
 		e.exec("UPDATE "+table+" SET started_at = started_at - $2::interval, ended_at = ended_at - $2::interval WHERE wo_id = $1", id, by)
 	}
+	e.exec("UPDATE work_order_requests SET created_at = created_at - $2::interval WHERE wo_id = $1", id, by)
 }
 
 func (e *env) term(kind, name string) (id string) {
