@@ -22,7 +22,10 @@ import (
 	"github.com/thronejuice/cmms-portfolio/api/internal/service"
 )
 
-const requestTimeout = 15 * time.Second
+const (
+	requestTimeout = 15 * time.Second
+	maxJSONBytes   = 1 << 20
+)
 
 type server struct {
 	svc    *service.Service
@@ -33,8 +36,8 @@ type server struct {
 func New(svc *service.Service, cfg config.Config) *fiber.App {
 	s := &server{svc, cfg.CookieSecure, cfg.SessionTTL}
 	app := fiber.New(fiber.Config{
-		AppName: "cmms-api", DisableStartupMessage: true, ErrorHandler: writeError, BodyLimit: 1 << 20,
-		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
+		AppName: "cmms-api", DisableStartupMessage: true, ErrorHandler: writeError, BodyLimit: service.MaxPhotoBytes + maxJSONBytes,
+		ReadTimeout: 2 * time.Minute, WriteTimeout: 2 * time.Minute, // a photo over weak factory Wi-Fi IdleTimeout: 60 * time.Second,
 		Immutable:               true, // request strings outlive the handler in audit entries
 		EnableTrustedProxyCheck: true, TrustedProxies: cfg.TrustedProxies, ProxyHeader: "X-Real-IP",
 	})
@@ -74,6 +77,19 @@ func New(svc *service.Service, cfg config.Config) *fiber.App {
 	v1.Patch("/users/:id", s.signedIn, can(authz.UserAdmin), s.updateUser)
 	v1.Post("/users/:id/reset-password", s.signedIn, can(authz.UserAdmin), s.resetPassword)
 
+	v1.Post("/breakdowns", s.signedIn, can(authz.BreakdownCreate), s.reportBreakdown)
+	v1.Get("/work-orders", s.signedIn, can(authz.WorkOrderRead), s.listWorkOrders)
+	v1.Get("/work-orders/:id", s.signedIn, can(authz.WorkOrderRead), s.getWorkOrder)
+	v1.Post("/work-orders/:id/triage", s.signedIn, can(authz.BreakdownTriage), changeJob(svc.Triage))
+	v1.Post("/work-orders/:id/transitions", s.signedIn, can(authz.WorkOrderRead), changeJob(svc.ChangeStatus)) // the workflow table decides who
+	v1.Post("/work-orders/:id/request-cancel", s.signedIn, can(authz.WorkOrderRead), withReason(svc.RequestCancel))
+	v1.Post("/work-orders/:id/decline-cancel", s.signedIn, can(authz.BreakdownTriage), withReason(svc.DeclineCancel))
+	v1.Post("/work-orders/:id/attachments", s.signedIn, can(authz.WorkOrderRead), s.addPhoto)
+	v1.Get("/attachments/:id", s.signedIn, can(authz.WorkOrderRead), s.getPhoto)
+	v1.Get("/notifications", s.signedIn, can(authz.WorkOrderRead), s.listNotifications)
+	v1.Post("/notifications/read", s.signedIn, can(authz.WorkOrderRead), s.markRead)
+	v1.Put("/me/duty", s.signedIn, can(authz.DutySelf), s.setDuty)
+
 	app.Use(func(*fiber.Ctx) error { return service.ErrNotFound })
 	return app
 }
@@ -107,6 +123,8 @@ func writeError(c *fiber.Ctx, err error) error {
 	var fe *fiber.Error
 	switch {
 	case errors.As(err, &e):
+	case errors.Is(err, fiber.ErrRequestEntityTooLarge): // only a photo can reach the server's limit
+		e = service.ErrPhotoSize
 	case errors.As(err, &fe) && fe.Code < 500:
 		e = &service.Error{Status: fe.Code, Code: "bad_request", Message: "คำขอไม่ถูกต้อง"}
 	default:
@@ -177,6 +195,9 @@ func badRequest(detail string) *service.Error {
 func body(c *fiber.Ctx, into any) error {
 	if ct, _, _ := strings.Cut(c.Get(fiber.HeaderContentType), ";"); !strings.EqualFold(strings.TrimSpace(ct), fiber.MIMEApplicationJSON) {
 		return &service.Error{Status: 415, Code: "unsupported_media_type", Message: "ต้องส่งเป็น application/json"}
+	}
+	if len(c.Body()) > maxJSONBytes {
+		return badRequest("ข้อมูลใหญ่เกินไป")
 	}
 	d := json.NewDecoder(bytes.NewReader(c.Body()))
 	d.DisallowUnknownFields()

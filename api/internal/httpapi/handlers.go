@@ -47,7 +47,7 @@ func writeMe(c *fiber.Ctx, a service.Actor) error {
 		scopes = authz.Scopes{}
 	}
 	return c.JSON(fiber.Map{"id": a.User.ID, "employee_code": a.User.EmployeeCode, "name": a.User.Name, "must_change_password": a.User.MustChangePassword,
-		"roles": a.Roles, "permissions": perms, "scopes": scopes, "csrf_token": a.CSRFToken})
+		"roles": a.Roles, "permissions": perms, "scopes": scopes, "on_duty": a.OnDuty, "csrf_token": a.CSRFToken})
 }
 
 func (s *server) logout(c *fiber.Ctx) error {
@@ -148,7 +148,7 @@ func (s *server) auditLogs(c *fiber.Ctx) error {
 	if f.To, err = queryTime(c, "to"); err != nil {
 		return err
 	}
-	logs, total, err := s.svc.AuditLogs(c.UserContext(), f, size, (n-1)*size)
+	logs, total, err := s.svc.AuditLogs(c.UserContext(), actor(c), f, size, (n-1)*size)
 	if err != nil {
 		return err
 	}

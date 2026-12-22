@@ -241,7 +241,7 @@ func (s *Service) CreateAsset(ctx context.Context, by Actor, in AssetInput) (x r
 		if x, err = tx.AssetBy(ctx, by.Scopes, "id", x.ID); err != nil {
 			return err
 		}
-		return audit(ctx, tx, &by, by.IP, "asset", x.ID.String(), "create", nil, x)
+		return auditAt(ctx, tx, &by, by.IP, &x.LineID, "asset", x.ID.String(), "create", nil, x)
 	})
 	return x, explain(err)
 }
@@ -270,7 +270,7 @@ func (s *Service) UpdateAsset(ctx context.Context, by Actor, id uuid.UUID, in As
 		if x, err = tx.AssetBy(ctx, by.Scopes, "id", id); err != nil {
 			return err
 		}
-		return audit(ctx, tx, &by, by.IP, "asset", id.String(), "update", before, x)
+		return auditAt(ctx, tx, &by, by.IP, &x.LineID, "asset", id.String(), "update", before, x)
 	})
 	return x, explain(err)
 }
@@ -452,6 +452,8 @@ func explain(err error) error {
 		return invalid("scopes: โรงงาน พื้นที่ หรือไลน์ไม่ตรงกัน")
 	case "plants_code_key", "areas_plant_id_code_key", "production_lines_area_id_code_key":
 		return ErrPlaceTaken
+	case "work_order_requests_open_key":
+		return ErrRequestExists
 	case "taxonomy_terms_name_key":
 		return ErrTermTaken
 	case "sla_versions_plant_id_effective_from_key":

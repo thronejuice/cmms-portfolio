@@ -342,6 +342,207 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/breakdowns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Opens a breakdown job. Repeating the call with the same key returns the first job with 200, so a client that lost its connection can safely retry. */
+        post: operations["reportBreakdown"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Jobs on the lines the person may see, newest first. */
+        get: operations["listWorkOrders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWorkOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/triage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sets the priority and the effect on production. The SLA of the new priority counts from the original times. */
+        post: operations["triageWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts triage, or ends the report as rejected, cancelled or duplicate. The later steps of a repair are not available yet. */
+        post: operations["changeStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/request-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The reporter asks to withdraw the report. Possible until the repair starts. */
+        post: operations["requestCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/decline-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The supervisor keeps the job open. Cancelling it accepts the request instead. */
+        post: operations["declineCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Adds a JPG, PNG or WebP picture of up to 10 MB, 10 per job. The same picture is kept once, so retrying is safe. */
+        post: operations["addAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/attachments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The person's own notifications, newest first. Poll it about every 30 seconds. */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/notifications/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["markNotificationsRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/duty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description A technician starts or ends a shift. Urgent jobs are announced to technicians on duty. */
+        put: operations["setDuty"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -442,6 +643,8 @@ export interface components {
             roles: components["schemas"]["Role"][];
             permissions: string[];
             scopes: components["schemas"]["Scope"][];
+            /** @description A technician whose shift is running */
+            on_duty: boolean;
             csrf_token: string;
         };
         User: {
@@ -550,6 +753,144 @@ export interface components {
             created_by_name: string | null;
             targets: components["schemas"]["SlaTarget"][];
         };
+        /** @enum {string} */
+        Priority: "P1" | "P2" | "P3" | "P4";
+        /** @enum {string} */
+        MachineCondition: "stopped" | "abnormal" | "degraded";
+        /** @enum {string} */
+        WorkOrderStatus: "Submitted" | "UnderTriage" | "Rejected" | "Cancelled" | "Duplicate" | "Assigned" | "Acknowledged" | "OnSite" | "Diagnosing" | "Repairing" | "WaitingParts" | "WaitingProduction" | "Testing" | "Restored" | "Closed" | "Reopened";
+        Reason: {
+            reason: string;
+        };
+        BreakdownInput: {
+            /** Format: uuid */
+            asset_id: string;
+            symptom: string;
+            machine_condition: components["schemas"]["MachineCondition"];
+            /** @default false */
+            safety_risk: boolean;
+            /**
+             * Format: date-time
+             * @description When the machine stopped or the fault was noticed. Now if left out
+             */
+            happened_at?: string;
+            impact_note?: string | null;
+            affected_qty?: number | null;
+            /**
+             * Format: uuid
+             * @description The closed job of the same machine that this one follows
+             */
+            previous_id?: string | null;
+        };
+        TriageInput: {
+            priority: components["schemas"]["Priority"];
+            impact_note?: string | null;
+            affected_qty?: number | null;
+        };
+        StatusChange: {
+            /** @enum {string} */
+            to: "UnderTriage" | "Rejected" | "Cancelled" | "Duplicate";
+            /** @description Required for Rejected and Cancelled */
+            reason?: string;
+            /**
+             * Format: uuid
+             * @description Required for Duplicate
+             */
+            duplicate_of_id?: string | null;
+        };
+        WorkOrder: {
+            /** Format: uuid */
+            id: string;
+            /** @example BM-202607-0001 */
+            no: string;
+            /** @enum {string} */
+            type: "BM" | "PM" | "Corrective" | "Inspection";
+            status: components["schemas"]["WorkOrderStatus"];
+            priority: components["schemas"]["Priority"];
+            symptom: string;
+            machine_condition: components["schemas"]["MachineCondition"];
+            safety_risk: boolean;
+            impact_note: string | null;
+            affected_qty: number | null;
+            /** Format: date-time */
+            detected_at: string;
+            /** Format: date-time */
+            reported_at: string;
+            /** Format: date-time */
+            triaged_at: string | null;
+            /**
+             * Format: date-time
+             * @description Set while the machine is down
+             */
+            stopped_since: string | null;
+            /** Format: uuid */
+            reporter_id: string;
+            reporter_name: string;
+            /** Format: uuid */
+            asset_id: string;
+            asset_code: string;
+            asset_name: string;
+            /** Format: uuid */
+            line_id: string;
+            line_code: string;
+            /** Format: uuid */
+            duplicate_of_id: string | null;
+            duplicate_of_no: string | null;
+            /** Format: uuid */
+            previous_id: string | null;
+            previous_no: string | null;
+        };
+        WorkOrderDetail: components["schemas"]["WorkOrder"] & {
+            sla_target: components["schemas"]["SlaTarget"];
+            events: components["schemas"]["WorkOrderEvent"][];
+            attachments: components["schemas"]["Attachment"][];
+            cancel_request: components["schemas"]["WorkOrderRequest"] | null;
+        };
+        WorkOrderEvent: {
+            /** Format: date-time */
+            at: string;
+            status: components["schemas"]["WorkOrderStatus"];
+            actor_name: string;
+            note: string | null;
+        };
+        WorkOrderRequest: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "cancel" | "help" | "handover";
+            /** Format: uuid */
+            requested_by: string;
+            requested_by_name: string;
+            reason: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        Attachment: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "before" | "after" | "other";
+            name: string;
+            mime: string;
+            size: number;
+            uploaded_by_name: string;
+            /** Format: date-time */
+            created_at: string;
+        };
+        Notification: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            wo_id: string;
+            title: string;
+            body: string;
+            /** @enum {string} */
+            level: "info" | "warning" | "critical";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            read_at: string | null;
+        };
         AuditLog: {
             /** Format: int64 */
             id: number;
@@ -589,6 +930,15 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["Me"];
+            };
+        };
+        /** @description The job as it is now */
+        WorkOrder: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["WorkOrderDetail"];
             };
         };
         /** @description Refused */
@@ -1394,6 +1744,362 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
+        };
+    };
+    reportBreakdown: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+                /** @description A new UUID for each report, kept for its retries */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BreakdownInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            201: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listWorkOrders: {
+        parameters: {
+            query?: {
+                /** @description Part of the number, symptom, machine code or machine name */
+                q?: string;
+                /** @description Statuses separated by commas. `open` stands for every status before the machine is back */
+                status?: string;
+                priority?: components["schemas"]["Priority"];
+                asset_id?: string;
+                line_id?: string;
+                /** @description Only the jobs this person reported */
+                mine?: boolean;
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of jobs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageInfo"] & {
+                        items: components["schemas"]["WorkOrder"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    getWorkOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    triageWorkOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TriageInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    changeStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusChange"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    requestCancel: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reason"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    declineCancel: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reason"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    addAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /**
+                     * @default before
+                     * @enum {string}
+                     */
+                    kind?: "before" | "after" | "other";
+                };
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            413: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    getAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                    "image/webp": string;
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of notifications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageInfo"] & {
+                        unread: number;
+                        items: components["schemas"]["Notification"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    markNotificationsRead: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /**
+                     * Format: uuid
+                     * @description Leave out to mark all of them
+                     */
+                    id?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Marked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+        };
+    };
+    setDuty: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    on_duty: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            415: components["responses"]["Error"];
         };
     };
     listUsers: {

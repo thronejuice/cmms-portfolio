@@ -11,6 +11,7 @@ import (
 
 	"github.com/thronejuice/cmms-portfolio/api/internal/authz"
 	"github.com/thronejuice/cmms-portfolio/api/internal/repo"
+	"github.com/thronejuice/cmms-portfolio/api/internal/storage"
 )
 
 // Error is a failure the caller can act on. Anything else is reported as an internal error.
@@ -47,6 +48,7 @@ type Actor struct {
 	Roles       []string
 	Permissions []authz.Permission
 	Scopes      authz.Scopes
+	OnDuty      bool
 	IP          string
 }
 
@@ -54,20 +56,28 @@ func (a Actor) Can(p authz.Permission) bool { return slices.Contains(a.Permissio
 
 type Service struct {
 	store      *repo.Store
+	files      storage.Store
 	sessionTTL time.Duration
 }
 
-func New(store *repo.Store, sessionTTL time.Duration) *Service { return &Service{store, sessionTTL} }
+func New(store *repo.Store, files storage.Store, sessionTTL time.Duration) *Service {
+	return &Service{store, files, sessionTTL}
+}
 
 func (s *Service) Ready(ctx context.Context) error { return s.store.Ping(ctx) }
 
-func (s *Service) AuditLogs(ctx context.Context, f repo.AuditFilter, limit, offset int) ([]repo.AuditLog, int64, error) {
-	return s.store.ListAudit(ctx, f, limit, offset)
+func (s *Service) AuditLogs(ctx context.Context, by Actor, f repo.AuditFilter, limit, offset int) ([]repo.AuditLog, int64, error) {
+	return s.store.ListAudit(ctx, by.Scopes, f, limit, offset)
 }
 
 // audit records a change. by is nil when nobody is signed in, such as a failed login or a command-line task.
 func audit(ctx context.Context, tx *repo.Store, by *Actor, ip, entityType, entityID, action string, before, after any) error {
-	entry := repo.AuditLog{EntityType: entityType, EntityID: entityID, Action: action, IP: ip}
+	return auditAt(ctx, tx, by, ip, nil, entityType, entityID, action, before, after)
+}
+
+// auditAt ties the entry to a line, so that only people who may see the line can read it.
+func auditAt(ctx context.Context, tx *repo.Store, by *Actor, ip string, line *uuid.UUID, entityType, entityID, action string, before, after any) error {
+	entry := repo.AuditLog{LineID: line, EntityType: entityType, EntityID: entityID, Action: action, IP: ip}
 	if by != nil && by.User.ID != uuid.Nil {
 		entry.ActorID = &by.User.ID
 	}

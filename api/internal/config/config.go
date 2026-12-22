@@ -12,7 +12,9 @@ import (
 
 type Config struct {
 	DatabaseURL string
-	Addr        string
+	// FilesDir holds uploaded photos. Back it up together with the database.
+	FilesDir string
+	Addr     string
 	// CookieSecure stays on unless the API is served over plain HTTP on a developer machine.
 	CookieSecure bool
 	SessionTTL   time.Duration
@@ -21,7 +23,7 @@ type Config struct {
 }
 
 func Load() (Config, error) {
-	c := Config{DatabaseURL: os.Getenv("DATABASE_URL"), Addr: env("ADDR", ":8080")}
+	c := Config{DatabaseURL: os.Getenv("DATABASE_URL"), Addr: env("ADDR", ":8080"), FilesDir: env("FILES_DIR", "data/files")}
 	var errs []error
 	if c.DatabaseURL == "" {
 		errs = append(errs, errors.New("DATABASE_URL is required"))

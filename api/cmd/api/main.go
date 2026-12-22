@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -13,9 +14,11 @@ import (
 	"github.com/thronejuice/cmms-portfolio/api/internal/httpapi"
 	"github.com/thronejuice/cmms-portfolio/api/internal/repo"
 	"github.com/thronejuice/cmms-portfolio/api/internal/service"
+	"github.com/thronejuice/cmms-portfolio/api/internal/storage"
 )
 
 func main() {
+	time.Local = time.UTC // every time in a response is UTC
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	if err := run(); err != nil {
 		slog.Error("api stopped", "error", err)
@@ -33,7 +36,11 @@ func run() error {
 		return err
 	}
 	defer store.Close()
-	app := httpapi.New(service.New(store, cfg.SessionTTL), cfg)
+	files, err := storage.NewDisk(cfg.FilesDir)
+	if err != nil {
+		return fmt.Errorf("FILES_DIR: %w", err)
+	}
+	app := httpapi.New(service.New(store, files, cfg.SessionTTL), cfg)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

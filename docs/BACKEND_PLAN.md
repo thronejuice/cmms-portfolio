@@ -1,13 +1,18 @@
 # Backend Plan — Go Fiber API
 
 > ข้อมูลและตัวเลขในเอกสารนี้เป็นสมมติสำหรับ portfolio · กฎธุรกิจอ้างอิง [PLAN.md](PLAN.md) §2
-> **สถานะ:** B0–B2 ทำแล้ว (โค้ดอยู่ใน `api/`) · B3–B7 ยังไม่เริ่ม · เว็บยังใช้ข้อมูลจำลองจนถึง B7
+> **สถานะ:** B0–B3 ทำแล้ว (โค้ดอยู่ใน `api/`) · B4–B7 ยังไม่เริ่ม · เว็บยังใช้ข้อมูลจำลองจนถึง B7
 
-### จุดที่ทำต่างจากแผนเดิม (B0–B1)
+### จุดที่ทำต่างจากแผนเดิม (B0–B3)
 
 - **OpenAPI 3.0.3** แทน 3.1 เพราะเครื่องมือฝั่ง Go ที่ใช้ตรวจ response ใน test รองรับเต็มที่กว่า
 - **test กับฐานข้อมูล** ใช้ PostgreSQL จาก `TEST_DATABASE_URL` และสร้างฐานใหม่ให้ทุก test แทน testcontainers
-- **MinIO** เลื่อนไปเพิ่มพร้อมไฟล์แนบใน B3 ต้องเลือกแหล่ง image ก่อน เพราะดึง `minio/minio` จาก Docker Hub ไม่ได้
+- **ไฟล์แนบเก็บบนดิสก์ของ server** (`FILES_DIR`) แทน MinIO · อยู่หลัง `internal/storage` จึงเปลี่ยนเป็น S3 ได้ภายหลัง · ต้อง backup คู่กับฐานข้อมูล และรัน API หลายเครื่องได้เฉพาะเมื่อใช้ดิสก์ร่วมกัน
+- **ไฟล์แนบ** อยู่ตารางเดียว `attachments` แทน `files` + `work_order_attachments` และส่งตรงเข้าใบงานที่ `POST /work-orders/{id}/attachments` · รูปเดิมในใบเดิมเก็บครั้งเดียว จึงส่งซ้ำได้
+- **SLA ของใบงาน** อ้างถึง `sla_version_id` ที่ใช้ตอนแจ้ง แทนการคัดลอกค่า P1–P4 เพราะเวอร์ชันแก้ไม่ได้อยู่แล้ว
+- **เลขใบงาน** นับรวมทุกโรงงานในเดือนเดียวกัน เพราะเลขไม่มีรหัสโรงงานและต้องไม่ซ้ำกัน · เดือนตามเวลาของโรงงาน
+- **ลำดับสถานะ** อยู่ที่ `internal/domain/workflow.json` และเว็บมี test เทียบว่าตรงกัน · ปฏิเสธ/ยกเลิก/ใบซ้ำใช้ `POST /work-orders/{id}/transitions` ตัวเดียว
+- **แจ้งเตือน** ดึงทีละหน้าพร้อมจำนวนที่ยังไม่อ่าน แทน `?since=` · การเข้ากะ (`duty_sessions`) ทำใน B3 เพราะงานด่วนต้องแจ้งช่างที่เข้ากะ
 - `repo` เป็น struct ตรง ๆ ไม่มี interface เพราะมีแบบเดียวและ test ใช้ฐานจริง
 - `roles`/`permissions` ใช้ `code` เป็น key · `login_attempts`/`audit_logs` ใช้เลขเรียงแทน UUID · สิทธิ์ของแต่ละเฟสเพิ่มใน migration ของเฟสนั้น
 - `plants`/`areas`/`production_lines` สร้างตั้งแต่ B1 เพราะขอบเขตของผู้ใช้อ้างถึง
@@ -15,8 +20,8 @@
 - **ตัวเลือกประเภทความเสีย/สาเหตุราก/วิธีซ่อม/สาเหตุเกิน SLA** อยู่ตารางเดียว `taxonomy_terms` แยกด้วย `kind`
 - **เครื่องจักร:** รหัสและค่า QR ไม่เปลี่ยนแม้ย้ายไลน์ เพราะพิมพ์ติดเครื่องไปแล้ว · รหัสโรงงาน/พื้นที่/ไลน์แก้ไม่ได้หลังสร้าง · สถานะเดินเครื่อง/หยุดคำนวณจากใบงาน (B4) ไม่เก็บในตารางเครื่อง
 - **สิทธิ์:** แก้ข้อมูลหลักและ SLA ได้เฉพาะ `admin` · ดู SLA ได้ `admin`, `manager`, `supervisor`
-- **ยังไม่ทำจนกว่าจะมีหน้าจอใช้:** เครื่องแม่-ลูก, ทีมรับผิดชอบ, failure mode · เอกสารเครื่องมากับไฟล์ใน B3 · เลขใบงาน `BM-YYYYMM-0001` มากับการแจ้งซ่อมใน B3
-- **ค้างไว้:** ลบ session และ `login_attempts` เก่า (B5 พร้อม scheduler) · audit ของใบงานต้องกรองตามไลน์ (B4)
+- **ยังไม่ทำจนกว่าจะมีหน้าจอใช้:** เครื่องแม่-ลูก, ทีมรับผิดชอบ, failure mode, เอกสารเครื่อง
+- **ค้างไว้:** ลบ session และ `login_attempts` เก่า (B5 พร้อม scheduler) · แก้เครื่องที่แจ้งผิด, คัดกรองย้อนหลัง และประวัติงานของเครื่อง (B4) · ผู้รักษาการ (B4)
 
 > **ต้นแบบกฎธุรกิจ:** `web/src/lib/engine.ts` และ `engine.test.ts` คือพฤติกรรมที่ตกลงแล้ว ให้ย้ายกรณีทดสอบไปเป็น test ของ `internal/domain`
 
@@ -176,7 +181,7 @@ HTTPS (nginx) · cookie HttpOnly/Secure/SameSite · CSRF · rate limit login แ
 | **B0 Skeleton** ✅ (≈1 สัปดาห์) | `api/` โครง, config, Fiber, healthz, compose (postgres+minio), golang-migrate, CI (lint/test/build), OpenAPI เริ่มต้น + gen client | `docker compose up` ได้ · CI เขียว · `/healthz` ตอบ |
 | **B1 Identity** ✅ (≈1–2 สัปดาห์) | users/roles/permissions/scopes, session+CSRF, login/lockout, audit พื้นฐาน, seed บทบาท | login/logout ได้ · ทดสอบ permission/scope ผ่าน · session ถูกเพิกถอนทันที |
 | **B2 Master data** ✅ (≈1–2 สัปดาห์) | plants/areas/lines/assets + QR, failure taxonomy, sequences, SLA configs + escalations (+ versioning) | สร้าง/ค้นหาเครื่อง, QR resolve ถูก, แก้ SLA ไม่กระทบใบเก่า |
-| **B3 Breakdown & Triage** (≈2 สัปดาห์) | breakdown report (idempotent), ไฟล์ MinIO, triage, duplicate/cancel/reject, notifications + polling | พนักงานผลิตแจ้งได้ · หัวหน้าคัดกรองได้ · ไฟล์ตรวจชนิด/ขนาด/สิทธิ์ |
+| **B3 Breakdown & Triage** ✅ (≈2 สัปดาห์) | breakdown report (idempotent), ไฟล์ MinIO, triage, duplicate/cancel/reject, notifications + polling | พนักงานผลิตแจ้งได้ · หัวหน้าคัดกรองได้ · ไฟล์ตรวจชนิด/ขนาด/สิทธิ์ |
 | **B4 Work order engine** (≈3 สัปดาห์) | workflow service ครบ 16 สถานะ, assignments, work logs, labor, parts, downtime, waiting periods, classification, verification, close/reopen | transition ผิดถูกปฏิเสธ · ปิดงานถูกบล็อกเมื่อข้อมูลไม่ครบ · concurrency ปลอดภัย |
 | **B5 SLA engine & jobs** (≈2 สัปดาห์) | pure SLA calc, scheduler + jobs queue, escalation 50/80/เกิน, breach reason, pause+approval | เหตุการณ์ SLA ตรงตัวอย่าง (P1 60 นาที → 30/48/60) · ไม่ส่งซ้ำ · หลาย instance ไม่ซ้ำ |
 | **B6 KPI & reports** (≈2 สัปดาห์) | KPI endpoints, dashboard data, export CSV/XLSX/PDF | KPI ตรงตัวอย่างคำนวณ · export ตรงกับข้อมูลต้นทาง |

@@ -26,6 +26,7 @@ import (
 	"github.com/thronejuice/cmms-portfolio/api/internal/repo"
 	"github.com/thronejuice/cmms-portfolio/api/internal/seed"
 	"github.com/thronejuice/cmms-portfolio/api/internal/service"
+	"github.com/thronejuice/cmms-portfolio/api/internal/storage"
 	"github.com/thronejuice/cmms-portfolio/api/internal/testdb"
 )
 
@@ -68,7 +69,11 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { store.Close() })
-	svc := service.New(store, time.Hour)
+	files, err := storage.NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := service.New(store, files, time.Hour)
 	if added, err := seed.Demo(t.Context(), store, svc, pw); err != nil || !added {
 		t.Fatal(added, err)
 	}
@@ -84,7 +89,7 @@ func setup(t *testing.T) *env {
 	return &env{t, httpapi.New(svc, config.Config{CookieSecure: true, SessionTTL: time.Hour}), db, router}
 }
 
-// call sends a request and checks the response against the OpenAPI contract.
+// call sends JSON and reads JSON.
 func (c *client) call(method, path string, in any) (int, M) {
 	c.t.Helper()
 	var payload []byte
@@ -95,6 +100,20 @@ func (c *client) call(method, path string, in any) (int, M) {
 	if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	status, raw := c.send(req)
+	out := M{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &out); err != nil {
+			c.t.Errorf("%s %s: %v", method, path, err)
+		}
+	}
+	return status, out
+}
+
+// send adds the session to the request and checks the response against the OpenAPI contract.
+func (c *client) send(req *http.Request) (int, []byte) {
+	c.t.Helper()
+	method, path := req.Method, req.URL.Path
 	if c.cookie != "" {
 		req.Header.Set("Cookie", c.cookie)
 	}
@@ -110,7 +129,7 @@ func (c *client) call(method, path string, in any) (int, M) {
 	route, params, err := c.router.FindRoute(req)
 	if err != nil {
 		c.t.Errorf("%s %s is not in the contract: %v", method, path, err)
-		return res.StatusCode, nil
+		return res.StatusCode, raw
 	}
 	check := &openapi3filter.ResponseValidationInput{
 		RequestValidationInput: &openapi3filter.RequestValidationInput{Request: req, PathParams: params, Route: route},
@@ -125,13 +144,7 @@ func (c *client) call(method, path string, in any) (int, M) {
 		}
 		c.cookie = ck.Name + "=" + ck.Value
 	}
-	out := M{}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &out); err != nil {
-			c.t.Errorf("%s %s: %v", method, path, err)
-		}
-	}
-	return res.StatusCode, out
+	return res.StatusCode, raw
 }
 
 func (c *client) want(status int, code, method, path string, in any) M {
@@ -172,7 +185,7 @@ func (e *env) count(query string, args ...any) (n int) {
 
 func TestEveryRouteIsInTheContract(t *testing.T) {
 	doc := loadSpec(t)
-	app := httpapi.New(service.New(nil, time.Hour), config.Config{})
+	app := httpapi.New(service.New(nil, nil, time.Hour), config.Config{})
 	have := map[string]bool{}
 	for _, r := range app.GetRoutes(true) {
 		if r.Method == "HEAD" {
@@ -316,6 +329,18 @@ func TestPermissionsByRole(t *testing.T) {
 		{"GET", "/api/v1/sla/effective?plant_id=" + nobody, nil, []string{"admin", "manager", "supervisor"}},
 		{"POST", "/api/v1/sla/versions", M{}, []string{"admin"}},
 		{"DELETE", "/api/v1/sla/versions/" + nobody, nil, []string{"admin"}},
+		{"POST", "/api/v1/breakdowns", M{}, []string{"operator", "technician", "supervisor", "manager", "prod_supervisor", "admin"}},
+		{"GET", "/api/v1/work-orders", nil, all},
+		{"GET", "/api/v1/work-orders/" + nobody, nil, all},
+		{"POST", "/api/v1/work-orders/" + nobody + "/triage", M{}, []string{"supervisor"}},
+		{"POST", "/api/v1/work-orders/" + nobody + "/transitions", M{}, all}, // who may take which step: TestTriage
+		{"POST", "/api/v1/work-orders/" + nobody + "/request-cancel", M{}, all},
+		{"POST", "/api/v1/work-orders/" + nobody + "/decline-cancel", M{}, []string{"supervisor"}},
+		{"POST", "/api/v1/work-orders/" + nobody + "/attachments", nil, all},
+		{"GET", "/api/v1/attachments/" + nobody, nil, all},
+		{"GET", "/api/v1/notifications", nil, all},
+		{"POST", "/api/v1/notifications/read", M{}, all},
+		{"PUT", "/api/v1/me/duty", M{}, []string{"technician"}},
 		{"GET", "/api/v1/audit-logs", nil, []string{"admin", "manager", "viewer"}},
 		{"GET", "/api/v1/users", nil, []string{"admin"}},
 		{"POST", "/api/v1/users", M{}, []string{"admin"}},
@@ -492,4 +517,15 @@ func TestUserListAndAudit(t *testing.T) {
 			t.Errorf("%s was allowed", q)
 		}
 	}
+}
+
+func jsonBody(v any) io.Reader { raw, _ := json.Marshal(v); return bytes.NewReader(raw) }
+
+func parse(t *testing.T, raw []byte) M {
+	t.Helper()
+	out := M{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Errorf("not JSON: %.80q", raw)
+	}
+	return out
 }

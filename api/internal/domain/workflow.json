@@ -1,0 +1,61 @@
+{
+  "void": ["Rejected","Cancelled","Duplicate"],
+  "unowned": ["Submitted","UnderTriage","Reopened"],
+  "transitions": {
+    "Submitted": [
+      {"to":"UnderTriage","roles":["supervisor"],"reason":false},
+      {"to":"Acknowledged","roles":["technician"],"reason":false},
+      {"to":"Duplicate","roles":["supervisor"],"reason":false},
+      {"to":"Cancelled","roles":["supervisor"],"reason":true}
+    ],
+    "UnderTriage": [
+      {"to":"Acknowledged","roles":["technician"],"reason":false},
+      {"to":"Rejected","roles":["supervisor"],"reason":true},
+      {"to":"Duplicate","roles":["supervisor"],"reason":false},
+      {"to":"Cancelled","roles":["supervisor"],"reason":true}
+    ],
+    "Assigned": [
+      {"to":"Acknowledged","roles":["technician"],"reason":false},
+      {"to":"Duplicate","roles":["supervisor"],"reason":false},
+      {"to":"Cancelled","roles":["supervisor"],"reason":true}
+    ],
+    "Acknowledged": [
+      {"to":"OnSite","roles":["technician"],"reason":false},
+      {"to":"Duplicate","roles":["supervisor"],"reason":false},
+      {"to":"Cancelled","roles":["supervisor"],"reason":true}
+    ],
+    "OnSite": [
+      {"to":"Diagnosing","roles":["technician"],"reason":false},
+      {"to":"Duplicate","roles":["supervisor"],"reason":false},
+      {"to":"Cancelled","roles":["supervisor"],"reason":true}
+    ],
+    "Diagnosing": [
+      {"to":"Repairing","roles":["technician"],"reason":false},
+      {"to":"WaitingParts","roles":["technician","supervisor"],"reason":true},
+      {"to":"Duplicate","roles":["supervisor"],"reason":false},
+      {"to":"Cancelled","roles":["supervisor"],"reason":true}
+    ],
+    "Repairing": [
+      {"to":"Testing","roles":["technician"],"reason":false},
+      {"to":"WaitingParts","roles":["technician","supervisor"],"reason":true},
+      {"to":"WaitingProduction","roles":["technician","supervisor"],"reason":true}
+    ],
+    "WaitingParts": [
+      {"to":"Repairing","roles":["technician"],"reason":false}
+    ],
+    "WaitingProduction": [
+      {"to":"Repairing","roles":["technician"],"reason":false}
+    ],
+    "Testing": [
+      {"to":"Restored","roles":["prod_supervisor"],"reason":false},
+      {"to":"Repairing","roles":["prod_supervisor","supervisor"],"reason":true}
+    ],
+    "Restored": [
+      {"to":"Closed","roles":["supervisor"],"reason":false},
+      {"to":"Reopened","roles":["prod_supervisor","supervisor"],"reason":true}
+    ],
+    "Reopened": [
+      {"to":"Acknowledged","roles":["technician"],"reason":false}
+    ]
+  }
+}
