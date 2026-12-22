@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Activity, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, Cog, FileText, Gauge, Inbox, ListChecks, MapPin, Menu, PlusCircle, ScrollText, ShoppingCart, Truck, UserCheck, Users, Wallet, Wrench, X } from "lucide-react";
+import { Activity, BarChart3, Bell, Boxes, CalendarClock, ClipboardList, Cog, FileText, Gauge, Inbox, ListChecks, MapPin, Menu, PlusCircle, ScrollText, ShoppingCart, Tags, Truck, UserCheck, Users, Wallet, Wrench, X } from "lucide-react";
 import { useApp } from "./AppProvider";
 import { ROLE_LABEL } from "@/lib/workflow";
 import { HTTP } from "@/lib/mode";
@@ -17,7 +17,7 @@ const NAV = [
   { h: "/pm", t: "PM", i: CalendarClock }, { h: "/checklists", t: "Checklists", i: ListChecks }, { h: "/meters", t: "มิเตอร์", i: Activity }, { h: "/parts", t: "อะไหล่/คลัง", i: Boxes },
   { h: "/purchase-orders", t: "ใบสั่งซื้อ", i: ShoppingCart }, { h: "/vendors", t: "ผู้ขาย/ผู้รับเหมา", i: Truck }, { h: "/costs", t: "ต้นทุน", i: Wallet },
   { h: "/files", t: "เอกสาร", i: FileText }, { h: "/locations", t: "สถานที่", i: MapPin },
-  { h: "/users", t: "ผู้ใช้/บทบาท", i: Users }, { h: "/settings/sla", t: "ตั้งค่า SLA", i: ClipboardList }, { h: "/audit", t: "Audit log", i: ScrollText },
+  { h: "/users", t: "ผู้ใช้/บทบาท", i: Users }, { h: "/settings/sla", t: "ตั้งค่า SLA", i: ClipboardList }, { h: "/settings/choices", t: "ตัวเลือกความเสีย", i: Tags }, { h: "/audit", t: "Audit log", i: ScrollText },
 ];
 
 export default function Shell({ children }: { children: React.ReactNode }) {

@@ -1,4 +1,4 @@
-import { choose, expect, press, signedIn, test } from "./helpers";
+import { choose, expect, press, report, signedIn, test } from "./helpers";
 
 test("an administrator sets up a plant, a machine and its SLA", async ({ as }) => {
   test.setTimeout(90_000);
@@ -33,4 +33,23 @@ test("a manager reads the SLA but cannot change it, and does not see the setup p
   const manager = await as("M4001"); await signedIn(manager); await manager.goto("/settings/sla"); await expect(manager.getByRole("heading", { name: "ตารางที่ใช้อยู่" })).toBeVisible(); await expect(manager.getByRole("button", { name: "ตั้งค่าใหม่" })).toHaveCount(0);
   await manager.goto("/assets"); await expect(manager.getByRole("heading", { name: /เครื่องจักร/ })).toBeVisible(); await expect(manager.getByRole("button", { name: "เพิ่มเครื่องจักร" })).toHaveCount(0);
   await manager.goto("/locations"); await expect(manager.getByText(/ไม่มีสิทธิ์/)).toBeVisible();
+});
+
+test("an administrator changes the failure choices, and an old job keeps the one it has", async ({ as }) => {
+  test.setTimeout(90_000);
+  const name = `สายพาน ${Date.now()}`; const admin = await as("A0001"); await signedIn(admin); await admin.goto("/settings/choices");
+  await press(admin, "เพิ่มประเภทความเสีย"); await admin.getByLabel("ชื่อตัวเลือก").fill("mechanical"); await press(admin, "บันทึก"); await expect(admin.getByText("มีตัวเลือกชื่อนี้แล้ว")).toBeVisible();
+  await admin.getByLabel("ชื่อตัวเลือก").fill(`${name} เดิม`); await press(admin, "บันทึก"); await press(admin, `แก้ไข ${name} เดิม`); await admin.getByLabel("ชื่อตัวเลือก").fill(name); await press(admin, "บันทึก");
+  await expect(admin.getByRole("button", { name: `ปิดใช้งาน ${name}`, exact: true })).toBeVisible(); await expect(admin.getByText("ของระบบ แก้ไม่ได้")).toBeVisible();
+
+  const url = await report(await as("E1001"), "เครื่องปั๊ม 160T", `สายพานขาด ${Date.now()}`);
+  const boss = await as("M3001"); await signedIn(boss); await boss.goto(url); await choose(boss, "มอบหมายช่างหลัก", "วิภา"); await press(boss, "คัดกรองและมอบหมาย"); await expect(boss.getByRole("status")).toContainText("มอบหมายแล้ว");
+  const tech = await as("M2001"); await signedIn(tech); await tech.goto(url); for (const step of ["รับทราบงาน", "ถึงหน้างาน", "เริ่มวิเคราะห์"]) await press(tech, step);
+  await choose(tech, "ประเภทความเสีย", name); await press(tech, "บันทึกผลซ่อม"); await expect(tech.getByRole("status")).toContainText("บันทึกผลซ่อมแล้ว");
+
+  await press(admin, `ปิดใช้งาน ${name}`); await expect(admin.getByText(name)).toHaveCount(0); await admin.getByLabel("แสดงที่ปิดใช้งาน").check(); await expect(admin.getByText(`${name} (ปิดใช้งาน)`)).toBeVisible();
+  // The job still shows it and can be saved again.
+  await tech.reload(); const box = tech.getByRole("combobox", { name: "ประเภทความเสีย", exact: true }); await expect(box).toHaveValue(name);
+  await tech.getByLabel("สิ่งที่พบ").fill("สายพานเก่า"); await press(tech, "บันทึกผลซ่อม"); await expect(tech.getByRole("status")).toContainText("บันทึกผลซ่อมแล้ว");
+  await boss.goto("/settings/choices"); await expect(boss.getByText(/ไม่มีสิทธิ์/)).toBeVisible();
 });
