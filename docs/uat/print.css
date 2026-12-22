@@ -1,0 +1,29 @@
+@font-face { font-family: Sarabun; src: url(../../api/internal/export/fonts/Sarabun-Regular.ttf); }
+@font-face { font-family: Sarabun; font-weight: 700; src: url(../../api/internal/export/fonts/Sarabun-Bold.ttf); }
+@page { size: A4; margin: 13mm 14mm; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 11pt/1.5 Sarabun, sans-serif; color: #111827; background: #fff; }
+section { break-after: page; max-width: 182mm; margin: 0 auto; }
+section:last-child { break-after: auto; }
+@media screen { section { padding: 10mm 0; border-bottom: 1px solid #cbd5e1; } body { padding: 0 16px; } }
+h1 { font-size: 21pt; line-height: 1.25; margin: 0; color: #1e3a8a; }
+h2 { font-size: 12.5pt; margin: 4.5mm 0 1.5mm; color: #1e3a8a; }
+p { margin: 1mm 0; } ul, ol { margin: 1mm 0; padding-left: 6mm; } li { margin: .8mm 0; }
+.lead { font-size: 12pt; }
+.signin { display: grid; grid-template-columns: 1.7fr 1fr 1.2fr; gap: 5mm; margin: 4mm 0; padding: 3mm 4mm; border: 1.5px solid #1e3a8a; }
+.signin b { display: block; font-size: 9.5pt; font-weight: 400; color: #475569; }
+.signin span { display: block; min-height: 7mm; border-bottom: 1px dotted #475569; font-size: 13pt; font-weight: 700; }
+table { width: 100%; border-collapse: collapse; margin-top: 1.5mm; }
+th { text-align: left; font-size: 9.5pt; color: #475569; border-bottom: 1.5px solid #1e3a8a; padding: 1mm 2mm; }
+td { vertical-align: top; border-bottom: 1px solid #cbd5e1; padding: 1.8mm 2mm; } tr { break-inside: avoid; }
+td:first-child { width: 11mm; font-weight: 700; } td.done { width: 40mm; } td.note { width: 36mm; }
+.who { font-weight: 700; }
+.safety { margin-top: 4mm; padding: 2mm 3mm; border: 1.5px solid #b91c1c; color: #7f1d1d; }
+kbd { font: 700 10.5pt/1.3 Sarabun, sans-serif; padding: 0 1.5mm; border: 1px solid #64748b; border-radius: 1mm; background: #f1f5f9; white-space: nowrap; }
+.with-shot { display: grid; grid-template-columns: 1fr 58mm; gap: 6mm; align-items: start; }
+.with-shot > div > h2:first-child { margin-top: 0; }
+.shot { margin: 0; } .shot img { width: 100%; border: 1px solid #94a3b8; } .shot figcaption { font-size: 9pt; color: #475569; }
+.answers td { height: 23mm; border: 1px solid #cbd5e1; } .answers td:first-child { width: 28mm; }
+.phone { font-size: 12.5pt; } .phone li { margin: 1.4mm 0; } .phone kbd { font-size: 12pt; }
+.wide { margin-top: 5mm; } .wide img { max-height: 90mm; object-fit: contain; object-position: left; width: auto; max-width: 100%; }
+.tight td { padding: 1.1mm 2mm; }
