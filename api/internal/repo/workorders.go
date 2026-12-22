@@ -54,6 +54,8 @@ type WorkOrder struct {
 	DuplicateOfNo       *string       `json:"duplicate_of_no"`
 	PreviousID          *uuid.UUID    `json:"previous_id"`
 	PreviousNo          *string       `json:"previous_no"`
+	RepeatOfID          *uuid.UUID    `json:"repeat_of_id"` // the same machine failed the same way shortly before
+	RepeatOfNo          *string       `json:"repeat_of_no"`
 
 	AreaID           uuid.UUID `json:"-"`
 	PlantID          uuid.UUID `json:"-"`
@@ -98,13 +100,17 @@ type Attachment struct {
 }
 
 const (
+	// A repeat has the same kind of failure on the same machine within 7 days of closing the earlier job.
+	repeatOf = ` FROM work_orders r WHERE w.type = 'BM' AND w.status NOT IN ('Rejected', 'Cancelled', 'Duplicate') AND r.type = 'BM' AND r.status = 'Closed' AND r.id <> w.id
+		AND r.asset_id = w.asset_id AND r.failure_category_id = w.failure_category_id AND r.closed_at <= w.reported_at AND r.closed_at >= w.reported_at - interval '7 days' ORDER BY r.closed_at DESC LIMIT 1`
 	workOrderColumns = `SELECT w.id, w.wo_no AS no, w.type, w.status, w.priority, w.symptom, w.machine_condition, w.safety_risk, w.impact_note, w.affected_qty, w.detected_at, w.reported_at, w.triaged_at,
 		(SELECT d.started_at FROM downtime_events d WHERE d.wo_id = w.id AND d.ended_at IS NULL) AS stopped_since, w.reporter_id, u.name AS reporter_name,
 		x.id AS asset_id, x.asset_code, x.name AS asset_name, l.id AS line_id, l.code AS line_code, a.id AS area_id, a.plant_id, w.sla_version_id,
 		w.duplicate_of_id, dup.wo_no AS duplicate_of_no, w.previous_id, prev.wo_no AS previous_no,
 		lead.id AS lead_id, lead.name AS lead_name, w.acknowledged_at, w.arrived_at, w.restored_at, w.closed_at, w.parts_eta, w.production_ready_at,
 		w.failure_category_id, w.root_cause_id, w.repair_action_id, w.diagnosis, w.breach_reason_id, w.unknown_cause_reason, w.exception_approved_by,
-		(SELECT timezone FROM plants WHERE id = a.plant_id) AS timezone, coalesce((SELECT is_unknown FROM taxonomy_terms WHERE id = w.root_cause_id), false) AS root_cause_unknown`
+		(SELECT timezone FROM plants WHERE id = a.plant_id) AS timezone, coalesce((SELECT is_unknown FROM taxonomy_terms WHERE id = w.root_cause_id), false) AS root_cause_unknown,
+		(SELECT r.id` + repeatOf + `) AS repeat_of_id, (SELECT r.wo_no` + repeatOf + `) AS repeat_of_no`
 	workOrderTables = ` FROM work_orders w JOIN users u ON u.id = w.reporter_id JOIN assets x ON x.id = w.asset_id JOIN production_lines l ON l.id = x.line_id JOIN areas a ON a.id = l.area_id
 		LEFT JOIN work_orders dup ON dup.id = w.duplicate_of_id LEFT JOIN work_orders prev ON prev.id = w.previous_id
 		LEFT JOIN work_order_assignments wl ON wl.wo_id = w.id AND wl.role = 'lead' LEFT JOIN users lead ON lead.id = wl.user_id`

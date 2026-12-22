@@ -43,6 +43,7 @@ var workflow = func() (w struct {
 	Void        []Status                `json:"void"`
 	Unowned     []Status                `json:"unowned"`
 	Transitions map[Status][]Transition `json:"transitions"`
+	Labels      map[Status]string       `json:"labels"`
 }) {
 	if err := json.Unmarshal(workflowJSON, &w); err != nil {
 		panic(err)
@@ -58,6 +59,8 @@ func FindTransition(from, to Status) (Transition, bool) {
 	}
 	return Transition{}, false
 }
+
+func (s Status) Label() string { return workflow.Labels[s] }
 
 // IsVoid means it never became a repair job, so SLA and KPIs leave it out.
 func (s Status) IsVoid() bool { return slices.Contains(workflow.Void, s) }

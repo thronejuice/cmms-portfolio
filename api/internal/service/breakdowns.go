@@ -104,16 +104,21 @@ func detail(ctx context.Context, st *repo.Store, scopes authz.Scopes, id uuid.UU
 }
 
 // measure reads the SLA clocks of a job. One that never became a repair has none.
+func targetFor(v repo.SLAVersion, priority string) (target repo.SLATarget) {
+	for _, t := range v.Targets {
+		if t.Priority == priority {
+			target = t
+		}
+	}
+	return
+}
+
 func measure(ctx context.Context, st *repo.Store, w repo.WorkOrder) (meters []domain.Meter, target repo.SLATarget, err error) {
 	v, err := st.SLAVersion(ctx, w.SLAVersionID)
 	if err != nil {
 		return
 	}
-	for _, t := range v.Targets {
-		if t.Priority == w.Priority {
-			target = t
-		}
-	}
+	target = targetFor(v, w.Priority)
 	if w.Status.IsVoid() {
 		return
 	}

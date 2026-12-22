@@ -1,4 +1,10 @@
 {
+  "labels": {
+    "Submitted":"แจ้งแล้ว","UnderTriage":"กำลังคัดกรอง","Rejected":"ปฏิเสธ","Cancelled":"ยกเลิก","Duplicate":"ใบซ้ำ","Assigned":"มอบหมายแล้ว",
+    "Acknowledged":"รับทราบ","OnSite":"ถึงหน้างาน","Diagnosing":"วิเคราะห์สาเหตุ","Repairing":"กำลังซ่อม",
+    "WaitingParts":"รออะไหล่","WaitingProduction":"รอฝ่ายผลิต","Testing":"ทดสอบเครื่อง",
+    "Restored":"กลับมาผลิตได้","Closed":"ปิดงาน","Reopened":"เปิดใหม่"
+  },
   "void": ["Rejected","Cancelled","Duplicate"],
   "unowned": ["Submitted","UnderTriage","Reopened"],
   "transitions": {

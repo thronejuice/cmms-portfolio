@@ -1008,6 +1008,58 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/dashboard:
+    get:
+      operationId: getDashboard
+      tags: [reports]
+      description: How things are right now on the lines the person may see.
+      responses:
+        "200": { description: The numbers and the jobs closest to their SLA, content: { application/json: { schema: { $ref: "#/components/schemas/Dashboard" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/reports/kpis:
+    get:
+      operationId: getKpis
+      tags: [reports]
+      description: |
+        Counts the breakdowns reported on the given days, without rejected, cancelled and duplicate ones, next to the same number of days before.
+        Downtime runs from the real stop until production confirms the machine. MTTR is the time spent diagnosing and repairing, without waiting and testing.
+        MTBF is an estimate from calendar time: (machines × period − downtime) ÷ breakdowns.
+      parameters:
+        - { name: from, in: query, required: true, description: "First day, on the calendar of the plant", schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, description: "Last day, included. At most 366 days", schema: { type: string, format: date } }
+        - { name: line_id, in: query, schema: { type: string, format: uuid } }
+        - { name: asset_id, in: query, schema: { type: string, format: uuid } }
+        - { name: priority, in: query, schema: { $ref: "#/components/schemas/Priority" } }
+      responses:
+        "200": { description: The report, content: { application/json: { schema: { $ref: "#/components/schemas/KpiReport" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/reports/export:
+    get:
+      operationId: exportReport
+      tags: [reports]
+      description: The same report as a file, with one row for every job it counts. CSV has the rows only, PDF the main columns.
+      parameters:
+        - { name: format, in: query, required: true, schema: { type: string, enum: [csv, xlsx, pdf] } }
+        - { name: from, in: query, required: true, description: "First day, on the calendar of the plant", schema: { type: string, format: date } }
+        - { name: to, in: query, required: true, description: "Last day, included. At most 366 days", schema: { type: string, format: date } }
+        - { name: line_id, in: query, schema: { type: string, format: uuid } }
+        - { name: asset_id, in: query, schema: { type: string, format: uuid } }
+        - { name: priority, in: query, schema: { $ref: "#/components/schemas/Priority" } }
+      responses:
+        "200":
+          description: The file
+          content:
+            text/csv: { schema: { type: string, format: binary } }
+            application/pdf: { schema: { type: string, format: binary } }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api/v1/audit-logs:
     get:
       operationId: listAuditLogs
@@ -1241,7 +1293,7 @@ components:
         unknown_cause_reason: { type: string, maxLength: 500, description: For Closed when the root cause of a P3 or P4 job is unknown }
     WorkOrder:
       type: object
-      required: [id, no, type, status, priority, symptom, machine_condition, safety_risk, impact_note, affected_qty, detected_at, reported_at, triaged_at, stopped_since, reporter_id, reporter_name, asset_id, asset_code, asset_name, line_id, line_code, lead_id, lead_name, acknowledged_at, arrived_at, restored_at, closed_at, parts_eta, production_ready_at, failure_category_id, root_cause_id, repair_action_id, diagnosis, breach_reason_id, unknown_cause_reason, exception_approved_by, duplicate_of_id, duplicate_of_no, previous_id, previous_no]
+      required: [id, no, type, status, priority, symptom, machine_condition, safety_risk, impact_note, affected_qty, detected_at, reported_at, triaged_at, stopped_since, reporter_id, reporter_name, asset_id, asset_code, asset_name, line_id, line_code, lead_id, lead_name, acknowledged_at, arrived_at, restored_at, closed_at, parts_eta, production_ready_at, failure_category_id, root_cause_id, repair_action_id, diagnosis, breach_reason_id, unknown_cause_reason, exception_approved_by, duplicate_of_id, duplicate_of_no, previous_id, previous_no, repeat_of_id, repeat_of_no]
       properties:
         id: { type: string, format: uuid }
         no: { type: string, example: BM-202607-0001 }
@@ -1283,6 +1335,73 @@ components:
         duplicate_of_no: { type: string, nullable: true }
         previous_id: { type: string, format: uuid, nullable: true }
         previous_no: { type: string, nullable: true }
+        repeat_of_id: { type: string, format: uuid, nullable: true, description: The same machine had the same kind of failure within 7 days before }
+        repeat_of_no: { type: string, nullable: true }
+    Kpi:
+      type: object
+      required: [breakdowns, machines, downtime_minutes, mttr_minutes, mtbf_hours, response_percent, arrival_percent, restoration_percent, breached_jobs, avg_response_minutes, avg_restoration_minutes, repeat_machine_percent]
+      properties:
+        breakdowns: { type: integer }
+        machines: { type: integer }
+        downtime_minutes: { type: number }
+        mttr_minutes: { type: number, nullable: true }
+        mtbf_hours: { type: number, nullable: true }
+        response_percent: { type: number, nullable: true }
+        arrival_percent: { type: number, nullable: true }
+        restoration_percent: { type: number, nullable: true }
+        breached_jobs: { type: integer }
+        avg_response_minutes: { type: number, nullable: true }
+        avg_restoration_minutes: { type: number, nullable: true }
+        repeat_machine_percent: { type: number, nullable: true }
+    ReportDay:
+      type: object
+      required: [date, breakdowns, downtime_minutes]
+      properties:
+        date: { type: string, format: date }
+        breakdowns: { type: integer }
+        downtime_minutes: { type: number }
+    ReportPlace:
+      type: object
+      required: [id, code, name, breakdowns, downtime_minutes]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        breakdowns: { type: integer }
+        downtime_minutes: { type: number }
+    ReportCount:
+      type: object
+      required: [name, count]
+      properties:
+        name: { type: string }
+        count: { type: integer }
+    KpiReport:
+      type: object
+      required: [from, to, current, previous, daily, by_line, by_asset, by_category, by_cause]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        current: { $ref: "#/components/schemas/Kpi" }
+        previous: { $ref: "#/components/schemas/Kpi" }
+        daily: { type: array, items: { $ref: "#/components/schemas/ReportDay" } }
+        by_line: { type: array, items: { $ref: "#/components/schemas/ReportPlace" } }
+        by_asset: { type: array, items: { $ref: "#/components/schemas/ReportPlace" } }
+        by_category: { type: array, items: { $ref: "#/components/schemas/ReportCount" } }
+        by_cause: { type: array, items: { $ref: "#/components/schemas/ReportCount" } }
+    Dashboard:
+      type: object
+      required: [stopped_machines, open_jobs, at_risk_jobs, testing_jobs, restored_jobs, watch]
+      properties:
+        stopped_machines: { type: array, items: { type: object, required: [id, name], properties: { id: { type: string, format: uuid }, name: { type: string } } } }
+        open_jobs: { type: integer }
+        at_risk_jobs: { type: integer, description: An SLA clock is past the escalation level }
+        testing_jobs: { type: integer }
+        restored_jobs: { type: integer, description: Waiting to be closed }
+        watch: { type: array, items: { $ref: "#/components/schemas/JobRisk" } }
+    JobRisk:
+      allOf:
+        - $ref: "#/components/schemas/WorkOrder"
+        - { type: object, required: [sla], properties: { sla: { type: array, items: { $ref: "#/components/schemas/SlaMeter" } } } }
     WorkOrderDetail:
       allOf:
         - $ref: "#/components/schemas/WorkOrder"
