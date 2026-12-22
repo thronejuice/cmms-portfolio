@@ -25,7 +25,7 @@ export async function signIn(page: Page, code: string, password = PASSWORD) {
 export const signedIn = (page: Page) => expect(page.getByRole("heading", { name: "แดชบอร์ด" })).toBeVisible();
 export const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
 /** The option whose text contains `text`, because options also show who is on duty and how busy they are. */
-export async function choose(page: Page, label: string, text: string) {
+export async function choose(page: Page, label: string | RegExp, text: string) {
   const box = page.getByRole("combobox", { name: label, exact: true }); const option = box.locator("option", { hasText: text }).first();
   await expect(option).toBeAttached(); await box.selectOption((await option.getAttribute("value"))!);
 }

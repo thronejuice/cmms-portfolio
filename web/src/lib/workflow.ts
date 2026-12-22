@@ -90,7 +90,7 @@ export function canOpen(path: string, roles: Role[]) {
 /** The pages that work with the API, and the permission each one needs. The other modules exist only in the demo. */
 const PAGE_PERMISSION: Record<string, string | null> = {
   "/": null, "/password": null, "/q": null, "/notifications": null, "/work-orders": "wo.read", "/assets": "org.read", "/report": "breakdown.create", "/requests": null,
-  "/analytics": "report.read", "/delegations": "acting.manage", "/users": "user.admin", "/settings/sla": "sla.read", "/audit": "audit.read",
+  "/analytics": "report.read", "/delegations": "acting.manage", "/users": "user.admin", "/settings/sla": "sla.read", "/audit": "audit.read", "/locations": "master.write",
 };
 export function canOpenWith(path: string, permissions: string[], roles: Role[]) {
   const key = pageOf(path, PAGE_PERMISSION); if (!key) return false;

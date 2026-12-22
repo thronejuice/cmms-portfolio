@@ -82,6 +82,8 @@ async function loadDirectory(me: string) {
   });
   loadedAt = Date.now(); loadedFor = me;
 }
+/** After a change to machines or places, the next refresh reads them again instead of waiting. */
+export const reloadDirectory = () => { loadedAt = 0; };
 const termName = (id: string | null) => { const t = terms.find((x) => x.id === id); return t?.is_unknown ? UNKNOWN_CAUSE : t?.name; };
 /** Null clears the field. */
 function termId(kind: Api["TermKind"], name?: string) {

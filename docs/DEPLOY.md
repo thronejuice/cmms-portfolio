@@ -29,22 +29,14 @@ docker compose -f deploy/docker-compose.yml up -d --build --wait proxy
 docker compose -f deploy/docker-compose.yml run --rm migrate migrate admin A0001 "ชื่อผู้ดูแล"
 ```
 
-เข้าเว็บเพื่อตั้งรหัสผ่านใหม่ก่อน จากนั้นสร้างโรงงาน พื้นที่ ไลน์ และเครื่อง ขั้นนี้ยังไม่มีหน้าจอ ต้องเรียก API (รายละเอียดใน [`openapi.yaml`](../api/openapi/openapi.yaml))
+เข้าเว็บด้วยรหัสนั้น ตั้งรหัสผ่านใหม่ แล้วทำตามลำดับ
 
-```bash
-SITE=https://cmms.example.com
-read -rsp "password: " PASSWORD; echo
-TOKEN=$(CODE=A0001 PASSWORD="$PASSWORD" python3 -c 'import json,os; print(json.dumps({"employee_code": os.environ["CODE"], "password": os.environ["PASSWORD"]}))' \
-  | curl -fsS -c jar.txt "$SITE/api/v1/auth/login" -H 'Content-Type: application/json' -d @- | python3 -c 'import json,sys; print(json.load(sys.stdin)["csrf_token"])')
-add() { curl -fsS -b jar.txt "$SITE/api/v1/$1" -H 'Content-Type: application/json' -H "X-CSRF-Token: $TOKEN" -d "$2" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])'; }
-PLANT=$(add plants '{"code":"PL1","name":"โรงงาน 1"}')
-AREA=$(add areas "{\"plant_id\":\"$PLANT\",\"code\":\"A1\",\"name\":\"พื้นที่ 1\"}")
-LINE=$(add lines "{\"area_id\":\"$AREA\",\"code\":\"LN01\",\"name\":\"ไลน์ 1\"}")
-add assets "{\"line_id\":\"$LINE\",\"name\":\"เครื่องที่ 1\",\"criticality\":\"A\"}"
-rm jar.txt
-```
+1. **สถานที่:** เพิ่มโรงงาน พื้นที่ และไลน์ รหัสแก้ภายหลังไม่ได้ เพราะเป็นส่วนหนึ่งของรหัสเครื่องที่พิมพ์ติดไว้
+2. **เครื่องจักร:** เพิ่มเครื่อง แล้วเปิดหน้าของแต่ละเครื่องเพื่อพิมพ์ QR
+3. **ตั้งค่า SLA:** ค่าเริ่มต้นเป็นข้อเสนอ ตกลงเป้าหมายกันก่อน แล้วตั้งเวอร์ชันใหม่ก่อนเปิดใช้งาน เพราะใบที่เปิดแล้วใช้ค่าเดิมจนปิด
+4. **ผู้ใช้/บทบาท:** เพิ่มผู้ใช้พร้อมบทบาทและขอบเขต ระบบแสดงรหัสชั่วคราวให้ส่งต่อครั้งเดียว
 
-ที่เหลือทำบนเว็บ: เพิ่มผู้ใช้พร้อมบทบาทและขอบเขตที่หน้า **ผู้ใช้/บทบาท** และพิมพ์ QR จากหน้าเครื่องแต่ละเครื่อง ค่าเป้าหมาย SLA เริ่มต้นเป็นข้อเสนอ ให้ตกลงกันก่อนแล้วตั้งด้วย `POST /api/v1/sla/versions`
+ตัวเลือกประเภทความเสีย สาเหตุราก วิธีซ่อม และสาเหตุเกิน SLA มีชุดเริ่มต้นให้แล้ว การแก้ยังไม่มีหน้าจอ ต้องใช้ `/api/v1/taxonomy` ตาม [`openapi.yaml`](../api/openapi/openapi.yaml)
 
 ## 3. สำรองและกู้คืน
 

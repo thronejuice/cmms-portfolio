@@ -61,3 +61,8 @@ it("shows only what a change touched in the audit log", async () => {
   expect(changes({ status: "Testing", no: "1", lead: null }, { status: "Restored", no: "1", lead: "x" })).toEqual(["status: Testing\nlead: —", "status: Restored\nlead: x"]);
   expect(changes(null, { code: "A", note: null })).toEqual(["—", "code: A"]);
 });
+it("explains what is wrong with an SLA row", async () => {
+  const { targetProblem } = await import("@/components/SlaAdmin"); const ok = { priority: "P1", response_minutes: 5, arrival_minutes: 10, restoration_minutes: 60, warning_percent: 50, escalation_percent: 80, breach_role: "manager" } as const;
+  expect(targetProblem(ok)).toBeUndefined();
+  for (const bad of [{ response_minutes: NaN }, { arrival_minutes: 2.5 }, { response_minutes: 11 }, { restoration_minutes: 43_201 }, { warning_percent: 80 }, { escalation_percent: 100 }]) expect(targetProblem({ ...ok, ...bad })).toBeTruthy();
+});

@@ -13,9 +13,9 @@ A portfolio project: a Computerized Maintenance Management System (CMMS) built a
 | Phase | State |
 |---|---|
 | Frontend demo (mock data, swappable API layer) | ✅ this repo, `web/` |
-| Web app on the real API (`NEXT_PUBLIC_API_MODE=http`): sign-in, the whole breakdown workflow, reports, users, audit log, QR labels; end-to-end tests, production deployment with backup and restore (`deploy/`) | ✅ phase B7 |
+| Web app on the real API (`NEXT_PUBLIC_API_MODE=http`): sign-in, the whole breakdown workflow, reports, plants, machines with QR labels, SLA versions, users, audit log; end-to-end tests, production deployment with backup and restore (`deploy/`) | ✅ phase B7 |
 | API: sign-in, roles and scopes, users, audit log, plant layout, machines with QR codes, versioned SLA, breakdown reports with photos, triage, the full repair workflow, acting supervisors, notifications, SLA alerts and pauses, KPIs with CSV/XLSX/PDF export (`api/`) | ✅ phases B0–B6 |
-| Screens for machines, plants and SLA settings (the API has them), PM, parts stock, purchasing | planned — see [docs/PLAN.md](docs/PLAN.md) and [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) |
+| A screen for failure categories and causes (the API has it), PM, parts stock, purchasing | planned — see [docs/PLAN.md](docs/PLAN.md) and [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) |
 
 ## What the demo shows
 
