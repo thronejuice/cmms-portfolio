@@ -49,6 +49,7 @@ type Actor struct {
 	Permissions []authz.Permission
 	Scopes      authz.Scopes
 	OnDuty      bool
+	Actings     []Acting // roles held for somebody who is away
 	IP          string
 }
 
@@ -77,7 +78,10 @@ func audit(ctx context.Context, tx *repo.Store, by *Actor, ip, entityType, entit
 
 // auditAt ties the entry to a line, so that only people who may see the line can read it.
 func auditAt(ctx context.Context, tx *repo.Store, by *Actor, ip string, line *uuid.UUID, entityType, entityID, action string, before, after any) error {
-	entry := repo.AuditLog{LineID: line, EntityType: entityType, EntityID: entityID, Action: action, IP: ip}
+	return addAudit(ctx, tx, by, repo.AuditLog{LineID: line, EntityType: entityType, EntityID: entityID, Action: action, IP: ip}, before, after)
+}
+
+func addAudit(ctx context.Context, tx *repo.Store, by *Actor, entry repo.AuditLog, before, after any) error {
 	if by != nil && by.User.ID != uuid.Nil {
 		entry.ActorID = &by.User.ID
 	}

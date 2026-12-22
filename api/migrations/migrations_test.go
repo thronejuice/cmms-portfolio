@@ -22,7 +22,7 @@ func TestDownRemovesEverythingAndUpRestoresIt(t *testing.T) {
 		return
 	}
 	full := tables()
-	for range 4 {
+	for range 5 {
 		if err := migrations.Down(url); err != nil {
 			t.Fatal(err)
 		}

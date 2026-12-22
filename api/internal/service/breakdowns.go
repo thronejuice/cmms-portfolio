@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -29,38 +28,58 @@ const (
 )
 
 var (
-	ErrTransition    = &Error{Status: 409, Code: "invalid_transition", Message: "สถานะของใบงานเปลี่ยนไปแล้ว หรือทำขั้นตอนนี้ไม่ได้"}
-	ErrEnded         = &Error{Status: 409, Code: "work_order_ended", Message: "ใบงานนี้จบแล้ว แก้ไม่ได้"}
 	ErrKeyReused     = &Error{Status: 409, Code: "idempotency_key_reused", Message: "รหัสคำขอนี้ใช้กับการแจ้งซ่อมอื่นไปแล้ว"}
-	ErrCannotCancel  = &Error{Status: 409, Code: "not_cancellable", Message: "ช่างเริ่มซ่อมแล้วหรือใบจบแล้ว ขอยกเลิกไม่ได้"}
-	ErrRequestExists = &Error{Status: 409, Code: "request_exists", Message: "มีคำขอที่รอคำตอบอยู่แล้ว"}
-	ErrNoRequest     = &Error{Status: 409, Code: "no_open_request", Message: "ไม่มีคำขอที่รอคำตอบ"}
 	ErrTooManyPhotos = &Error{Status: 409, Code: "too_many_attachments", Message: "แนบได้ไม่เกิน 10 รูปต่อใบ"}
 	ErrPhotoSize     = &Error{Status: 413, Code: "file_too_large", Message: "รูปต้องไม่เกิน 10 MB"}
 	ErrPhotoType     = &Error{Status: 415, Code: "unsupported_media_type", Message: "ใช้ได้เฉพาะรูป JPG, PNG หรือ WebP"}
 )
 
-// WorkOrderDetail is a job with its history and the SLA it was opened under.
+// WorkOrderDetail is a job with everything recorded on it, measured against the SLA it was opened under.
 type WorkOrderDetail struct {
 	repo.WorkOrder
 	SLATarget     repo.SLATarget        `json:"sla_target"`
+	SLA           []domain.Meter        `json:"sla"`
+	Crew          []repo.CrewMember     `json:"crew"`
+	Downtimes     []domain.Period       `json:"downtimes"`
+	WorkLogs      []repo.WorkLog        `json:"work_logs"`
+	Parts         []repo.Part           `json:"parts"`
+	Comments      []repo.Comment        `json:"comments"`
 	Events        []repo.WorkOrderEvent `json:"events"`
 	Attachments   []repo.Attachment     `json:"attachments"`
 	CancelRequest *repo.Request         `json:"cancel_request"`
+	HelpRequest   *repo.Request         `json:"help_request"`
 }
 
 func (s *Service) WorkOrders(ctx context.Context, by Actor, f repo.WorkOrderFilter, limit, offset int) ([]repo.WorkOrder, int64, error) {
 	f.Q = strings.TrimSpace(f.Q)
-	return s.store.WorkOrders(ctx, by.Scopes, f, limit, offset)
+	return s.store.WorkOrders(ctx, by.Reach(), f, limit, offset)
 }
 
 func (s *Service) WorkOrder(ctx context.Context, by Actor, id uuid.UUID) (WorkOrderDetail, error) {
-	d, err := detail(ctx, s.store, by.Scopes, id)
+	d, err := detail(ctx, s.store, by.Reach(), id)
 	return d, explain(err)
 }
 
 func detail(ctx context.Context, st *repo.Store, scopes authz.Scopes, id uuid.UUID) (d WorkOrderDetail, err error) {
 	if d.WorkOrder, err = st.WorkOrder(ctx, scopes, id); err != nil {
+		return
+	}
+	if d.SLA, d.SLATarget, err = measure(ctx, st, d.WorkOrder); err != nil {
+		return
+	}
+	if d.Crew, err = st.Crew(ctx, id); err != nil {
+		return
+	}
+	if d.Downtimes, err = st.Downtimes(ctx, id); err != nil {
+		return
+	}
+	if d.WorkLogs, err = st.WorkLogs(ctx, id); err != nil {
+		return
+	}
+	if d.Parts, err = st.Parts(ctx, id); err != nil {
+		return
+	}
+	if d.Comments, err = st.Comments(ctx, id); err != nil {
 		return
 	}
 	if d.Events, err = st.Events(ctx, id); err != nil {
@@ -72,16 +91,30 @@ func detail(ctx context.Context, st *repo.Store, scopes authz.Scopes, id uuid.UU
 	if d.CancelRequest, err = st.OpenRequest(ctx, id, "cancel"); err != nil {
 		return
 	}
-	v, err := st.SLAVersion(ctx, d.SLAVersionID)
+	d.HelpRequest, err = st.OpenRequest(ctx, id, "help", "handover")
+	return
+}
+
+// measure reads the SLA clocks of a job. One that never became a repair has none.
+func measure(ctx context.Context, st *repo.Store, w repo.WorkOrder) (meters []domain.Meter, target repo.SLATarget, err error) {
+	v, err := st.SLAVersion(ctx, w.SLAVersionID)
 	if err != nil {
 		return
 	}
 	for _, t := range v.Targets {
-		if t.Priority == d.Priority {
-			d.SLATarget = t
+		if t.Priority == w.Priority {
+			target = t
 		}
 	}
-	return
+	if w.Status.IsVoid() {
+		return
+	}
+	periods, err := st.Restorations(ctx, w.ID)
+	if err != nil {
+		return
+	}
+	now, err := st.Now(ctx)
+	return domain.Meters(target, w.ReportedAt, w.AcknowledgedAt, w.ArrivedAt, periods, now), target, err
 }
 
 type Report struct {
@@ -120,7 +153,7 @@ func (s *Service) ReportBreakdown(ctx context.Context, by Actor, key uuid.UUID, 
 		if id, ok, err := tx.WorkOrderByKey(ctx, by.User.ID, key); err != nil {
 			return err
 		} else if ok {
-			if d, err = detail(ctx, tx, by.Scopes, id); err != nil {
+			if d, err = detail(ctx, tx, by.Reach(), id); err != nil {
 				return err
 			}
 			// The machine may have been corrected since, so only the reporter's own words are compared.
@@ -142,14 +175,14 @@ func (s *Service) ReportBreakdown(ctx context.Context, by Actor, key uuid.UUID, 
 				happened = *in.HappenedAt
 			}
 		}
-		asset, err := tx.AssetBy(ctx, by.Scopes, "id", in.AssetID)
+		asset, err := tx.AssetBy(ctx, by.Reach(), "id", in.AssetID)
 		if errors.Is(err, repo.ErrNotFound) || err == nil && !asset.IsActive {
 			return invalid("asset_id: ไม่พบเครื่องนี้ หรือเลิกใช้งานแล้ว")
 		} else if err != nil {
 			return err
 		}
 		if in.PreviousID != nil {
-			prev, err := tx.WorkOrder(ctx, by.Scopes, *in.PreviousID)
+			prev, err := tx.WorkOrder(ctx, by.Reach(), *in.PreviousID)
 			if err != nil && !errors.Is(err, repo.ErrNotFound) {
 				return err
 			}
@@ -167,14 +200,14 @@ func (s *Service) ReportBreakdown(ctx context.Context, by Actor, key uuid.UUID, 
 			DetectedAt: happened, ReportedAt: now, PreviousID: in.PreviousID}); err != nil {
 			return err
 		}
-		if err := tx.AddEvent(ctx, id, domain.Submitted, by.User.ID, ""); err != nil {
+		if err := tx.AddEvent(ctx, id, domain.Submitted, by.User.ID, nil, ""); err != nil {
 			return err
 		}
-		if d, err = detail(ctx, tx, by.Scopes, id); err != nil {
+		if d, err = detail(ctx, tx, by.Reach(), id); err != nil {
 			return err
 		}
 		created = true
-		if err := auditJob(ctx, tx, by, d.WorkOrder, "report", nil, d.WorkOrder); err != nil {
+		if err := auditAt(ctx, tx, &by, by.IP, &d.LineID, "work_order", id.String(), "report", nil, d.WorkOrder); err != nil {
 			return err
 		}
 		level := "info"
@@ -187,183 +220,6 @@ func (s *Service) ReportBreakdown(ctx context.Context, by Actor, key uuid.UUID, 
 		return notifyRole(ctx, tx, by, d.WorkOrder, "supervisor", false, "แจ้งซ่อมใหม่ รอคัดกรอง", level)
 	})
 	return d, created, explain(err)
-}
-
-type Triage struct {
-	Priority    string  `json:"priority"`
-	ImpactNote  *string `json:"impact_note"`
-	AffectedQty *int    `json:"affected_qty"`
-}
-
-// Triage sets the priority and the effect on production. The new priority is measured from the original
-// times, against the SLA the job was opened under.
-func (s *Service) Triage(ctx context.Context, by Actor, id uuid.UUID, in Triage) (WorkOrderDetail, error) {
-	impact, problems := impactProblems(in.ImpactNote, in.AffectedQty)
-	if !slices.Contains([]string{"P1", "P2", "P3", "P4"}, in.Priority) {
-		problems = append(problems, "priority: ต้องเป็น P1–P4")
-	}
-	if len(problems) > 0 {
-		return WorkOrderDetail{}, invalid(problems...)
-	}
-	return s.change(ctx, by, id, func(tx *repo.Store, w *repo.WorkOrder) error {
-		if w.Status.IsEnded() {
-			return ErrEnded
-		}
-		before := *w
-		w.Priority, w.ImpactNote, w.AffectedQty = in.Priority, impact, in.AffectedQty
-		if err := tx.SaveWorkOrder(ctx, *w); err != nil {
-			return err
-		}
-		if before.Priority != w.Priority {
-			if err := tx.AddEvent(ctx, id, w.Status, by.User.ID, fmt.Sprintf("เปลี่ยน Priority %s → %s", before.Priority, w.Priority)); err != nil {
-				return err
-			}
-		}
-		return auditJob(ctx, tx, by, *w, "triage", before, *w)
-	})
-}
-
-type StatusChange struct {
-	To            domain.Status `json:"to"`
-	Reason        string        `json:"reason"`
-	DuplicateOfID *uuid.UUID    `json:"duplicate_of_id"`
-}
-
-var voidLabel = map[domain.Status]string{domain.Rejected: "ปฏิเสธ", domain.Cancelled: "ยกเลิก", domain.Duplicate: "ใบซ้ำ"}
-
-// ChangeStatus covers the steps up to handing the job to a technician. The repair itself follows in phase B4.
-func (s *Service) ChangeStatus(ctx context.Context, by Actor, id uuid.UUID, in StatusChange) (WorkOrderDetail, error) {
-	if in.To != domain.UnderTriage && !in.To.IsVoid() {
-		return WorkOrderDetail{}, invalid("to: ต้องเป็น UnderTriage, Rejected, Cancelled หรือ Duplicate")
-	}
-	in.Reason = strings.TrimSpace(in.Reason)
-	var also []uuid.UUID
-	if in.To == domain.Duplicate {
-		if in.DuplicateOfID == nil || *in.DuplicateOfID == id {
-			return WorkOrderDetail{}, invalid("duplicate_of_id: เลือกใบงานหลักที่ซ้ำก่อน")
-		}
-		also = append(also, *in.DuplicateOfID)
-	}
-	return s.change(ctx, by, id, func(tx *repo.Store, w *repo.WorkOrder) error {
-		step, ok := domain.FindTransition(w.Status, in.To)
-		if !ok {
-			return ErrTransition
-		}
-		if !slices.ContainsFunc(by.Roles, func(r string) bool { return slices.Contains(step.Roles, r) }) {
-			return ErrForbidden
-		}
-		if n := utf8.RuneCountInString(in.Reason); step.Reason && n == 0 || n > 500 {
-			return invalid("reason: ต้องระบุ และยาวไม่เกิน 500 ตัวอักษร")
-		}
-		before, note := *w, in.Reason
-		if in.To == domain.Duplicate {
-			target, err := tx.WorkOrder(ctx, by.Scopes, *in.DuplicateOfID)
-			if err != nil && !errors.Is(err, repo.ErrNotFound) {
-				return err
-			}
-			if err != nil || target.Type != "BM" || target.Status.IsVoid() {
-				return invalid("duplicate_of_id: ต้องเป็นใบแจ้งซ่อมที่ยังไม่ถูกยกเลิก")
-			}
-			w.DuplicateOfID, note = &target.ID, "ซ้ำกับ "+target.No
-		}
-		w.Status = in.To
-		if err := tx.SaveWorkOrder(ctx, *w); err != nil {
-			return err
-		}
-		if err := tx.AddEvent(ctx, id, w.Status, by.User.ID, note); err != nil {
-			return err
-		}
-		if err := auditJob(ctx, tx, by, *w, "change_status", before, *w); err != nil {
-			return err
-		}
-		if !w.Status.IsVoid() {
-			return nil
-		}
-		if r, err := tx.OpenRequest(ctx, id, "cancel"); err != nil {
-			return err
-		} else if r != nil {
-			if err := tx.ResolveRequest(ctx, r.ID, "accepted", by.User.ID); err != nil {
-				return err
-			}
-		}
-		return notify(ctx, tx, by, *w, []uuid.UUID{w.ReporterID}, "ใบแจ้งของคุณ: "+voidLabel[w.Status], "info")
-	}, also...)
-}
-
-// RequestCancel lets the reporter withdraw a wrong report. The supervisor decides.
-func (s *Service) RequestCancel(ctx context.Context, by Actor, id uuid.UUID, reason string) (WorkOrderDetail, error) {
-	reason, err := needReason(reason)
-	if err != nil {
-		return WorkOrderDetail{}, err
-	}
-	return s.change(ctx, by, id, func(tx *repo.Store, w *repo.WorkOrder) error {
-		if w.ReporterID != by.User.ID {
-			return ErrForbidden
-		}
-		if !w.Status.IsCancellable() {
-			return ErrCannotCancel
-		}
-		if r, err := tx.OpenRequest(ctx, id, "cancel"); err != nil {
-			return err
-		} else if r != nil {
-			return ErrRequestExists
-		}
-		if err := tx.AddRequest(ctx, id, "cancel", by.User.ID, reason); err != nil {
-			return err
-		}
-		if err := tx.AddEvent(ctx, id, w.Status, by.User.ID, "ผู้แจ้งขอยกเลิก: "+reason); err != nil {
-			return err
-		}
-		if err := auditJob(ctx, tx, by, *w, "request_cancel", nil, map[string]string{"reason": reason}); err != nil {
-			return err
-		}
-		return notifyRole(ctx, tx, by, *w, "supervisor", false, "ผู้แจ้งขอยกเลิกใบ", "warning")
-	})
-}
-
-func (s *Service) DeclineCancel(ctx context.Context, by Actor, id uuid.UUID, reason string) (WorkOrderDetail, error) {
-	reason, err := needReason(reason)
-	if err != nil {
-		return WorkOrderDetail{}, err
-	}
-	return s.change(ctx, by, id, func(tx *repo.Store, w *repo.WorkOrder) error {
-		r, err := tx.OpenRequest(ctx, id, "cancel")
-		if err != nil {
-			return err
-		}
-		if r == nil {
-			return ErrNoRequest
-		}
-		if err := tx.ResolveRequest(ctx, r.ID, "declined", by.User.ID); err != nil {
-			return err
-		}
-		if err := tx.AddEvent(ctx, id, w.Status, by.User.ID, "ไม่ยกเลิกใบ: "+reason); err != nil {
-			return err
-		}
-		if err := auditJob(ctx, tx, by, *w, "decline_cancel", nil, map[string]string{"reason": reason}); err != nil {
-			return err
-		}
-		return notify(ctx, tx, by, *w, []uuid.UUID{r.RequestedBy}, "ไม่ยกเลิกใบ: "+reason, "info")
-	})
-}
-
-// change runs fn on a locked job in the caller's scope and returns the result. Other jobs that fn reads are locked with it.
-func (s *Service) change(ctx context.Context, by Actor, id uuid.UUID, fn func(*repo.Store, *repo.WorkOrder) error, also ...uuid.UUID) (d WorkOrderDetail, err error) {
-	err = s.store.Tx(ctx, func(tx *repo.Store) error {
-		if err := tx.LockWorkOrders(ctx, append(also, id)...); err != nil {
-			return err
-		}
-		w, err := tx.WorkOrder(ctx, by.Scopes, id)
-		if err != nil {
-			return err
-		}
-		if err := fn(tx, &w); err != nil {
-			return err
-		}
-		d, err = detail(ctx, tx, by.Scopes, id)
-		return err
-	})
-	return d, explain(err)
 }
 
 // ---- photos
@@ -386,18 +242,16 @@ func (s *Service) AddPhoto(ctx context.Context, by Actor, id uuid.UUID, kind, na
 	f = repo.Attachment{ID: uuid.Must(uuid.NewV7()), WOID: id, Kind: kind, Name: cleanName(name), Mime: mime, Size: len(data), SHA256: sum[:], UploadedBy: by.User.ID}
 	stored := false
 	err = s.store.Tx(ctx, func(tx *repo.Store) error {
-		if err := tx.LockWorkOrders(ctx, id); err != nil {
-			return err
-		}
-		w, err := tx.WorkOrder(ctx, by.Scopes, id)
+		j, err := lockJob(ctx, tx, by, id)
 		if err != nil {
 			return err
 		}
-		if !canAddPhoto(by, w) {
-			if w.Status.IsEnded() {
-				return ErrEnded
+		// The reporter may add photos until the machine is back, the crew and the supervisor until the job is closed.
+		var behalf *uuid.UUID
+		if j.w.ReporterID != by.User.ID || !j.w.Status.IsActive() {
+			if behalf, err = j.recorder(); err != nil {
+				return err
 			}
-			return ErrForbidden
 		}
 		photos, err := tx.Attachments(ctx, id)
 		if err != nil {
@@ -419,7 +273,7 @@ func (s *Service) AddPhoto(ctx context.Context, by Actor, id uuid.UUID, kind, na
 		if err := tx.AddAttachment(ctx, f); err != nil {
 			return err
 		}
-		if err := auditJob(ctx, tx, by, w, "add_photo", nil, map[string]string{"name": f.Name, "kind": f.Kind}); err != nil {
+		if err := j.audit(behalf, "add_photo", nil, map[string]string{"name": f.Name, "kind": f.Kind}); err != nil {
 			return err
 		}
 		f, err = tx.Attachment(ctx, f.ID)
@@ -431,19 +285,13 @@ func (s *Service) AddPhoto(ctx context.Context, by Actor, id uuid.UUID, kind, na
 	return f, explain(err)
 }
 
-// The reporter may add photos until the machine is back, and the supervisor from the moment someone has the job.
-func canAddPhoto(by Actor, w repo.WorkOrder) bool {
-	return w.ReporterID == by.User.ID && w.Status.IsActive() ||
-		by.Can(authz.BreakdownTriage) && !w.Status.IsEnded() && !w.Status.IsUnowned()
-}
-
 // Photo opens a picture for someone who may see its job. The caller closes it.
 func (s *Service) Photo(ctx context.Context, by Actor, id uuid.UUID) (repo.Attachment, io.ReadCloser, error) {
 	f, err := s.store.Attachment(ctx, id)
 	if err != nil {
 		return f, nil, explain(err)
 	}
-	if _, err := s.store.WorkOrder(ctx, by.Scopes, f.WOID); err != nil {
+	if _, err := s.store.WorkOrder(ctx, by.Reach(), f.WOID); err != nil {
 		return f, nil, explain(err)
 	}
 	r, err := s.files.Open(f.StorageKey)
@@ -489,18 +337,6 @@ func notifyRole(ctx context.Context, tx *repo.Store, by Actor, w repo.WorkOrder,
 		return err
 	}
 	return notify(ctx, tx, by, w, to, title, level)
-}
-
-func auditJob(ctx context.Context, tx *repo.Store, by Actor, w repo.WorkOrder, action string, before, after any) error {
-	return auditAt(ctx, tx, &by, by.IP, &w.LineID, "work_order", w.ID.String(), action, before, after)
-}
-
-func needReason(reason string) (string, error) {
-	reason = strings.TrimSpace(reason)
-	if n := utf8.RuneCountInString(reason); n < 1 || n > 500 {
-		return "", invalid("reason: ต้องระบุ และยาวไม่เกิน 500 ตัวอักษร")
-	}
-	return reason, nil
 }
 
 func impactProblems(note *string, qty *int) (clean *string, problems []string) {

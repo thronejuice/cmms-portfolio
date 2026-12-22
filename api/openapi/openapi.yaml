@@ -402,6 +402,7 @@ paths:
         - { name: priority, in: query, schema: { $ref: "#/components/schemas/Priority" } }
         - { name: asset_id, in: query, schema: { type: string, format: uuid } }
         - { name: line_id, in: query, schema: { type: string, format: uuid } }
+        - { name: assigned, in: query, description: Only the jobs this person works on, schema: { type: boolean, default: false } }
         - { name: mine, in: query, description: Only the jobs this person reported, schema: { type: boolean, default: false } }
         - { $ref: "#/components/parameters/Page" }
         - { $ref: "#/components/parameters/PageSize" }
@@ -448,7 +449,7 @@ paths:
     post:
       operationId: changeStatus
       tags: [work-orders]
-      description: "Starts triage, or ends the report as rejected, cancelled or duplicate. The later steps of a repair are not available yet."
+      description: "Takes one step of the workflow. Only an assignment moves a job to Assigned. Taking an urgent job is a step to Acknowledged by a technician on duty. Closing answers 409 close_blocked with what is still missing."
       parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/StatusChange" } } } }
       responses:
@@ -492,6 +493,235 @@ paths:
         "409": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
         "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/assignments:
+    post:
+      operationId: assignWorkOrder
+      tags: [work-orders]
+      description: "Sets the lead technician and helpers. Also used to hand a job over. A new job must be in triage first."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Assignment" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/dispatch:
+    post:
+      operationId: dispatchWorkOrder
+      tags: [work-orders]
+      description: "Triage and assignment in one step, or not at all, for a job nobody has taken."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Dispatch" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/request-help:
+    post:
+      operationId: requestHelp
+      tags: [work-orders]
+      description: "The crew asks the supervisor for help or to hand the job over. They stay responsible until the crew changes."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/HelpInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/close-help:
+    post:
+      operationId: closeHelp
+      tags: [work-orders]
+      description: "Ends the request without changing the crew: withdrawn by the one who asked or declined by the supervisor."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/classification:
+    put:
+      operationId: classifyWorkOrder
+      tags: [work-orders]
+      description: "Replaces the findings. What is left out is cleared."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Classification" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/work-logs:
+    post:
+      operationId: addWorkLog
+      tags: [work-orders]
+      description: "Records the time one technician worked."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WorkLogInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/parts:
+    put:
+      operationId: setPart
+      tags: [work-orders]
+      description: "Sets the total of one part used on the job, so retrying is safe. Zero removes it."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PartInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/comments:
+    post:
+      operationId: addComment
+      tags: [work-orders]
+      description: "Adds a message for the people on the job."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/CommentInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/machine-stopped:
+    post:
+      operationId: machineStopped
+      tags: [work-orders]
+      description: "Starts the downtime of a machine that was still running when reported."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/correct-stop:
+    post:
+      operationId: correctStop
+      tags: [work-orders]
+      description: "Corrects when the machine first stopped. The SLA clock moves with it if the report said the machine was down."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/StopCorrection" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/correct-asset:
+    post:
+      operationId: correctAsset
+      tags: [work-orders]
+      description: "Moves the report to the right machine. The SLA agreed when it was opened stays."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AssetCorrection" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/parts-eta:
+    put:
+      operationId: setPartsEta
+      tags: [work-orders]
+      description: "Says when the parts are expected, while the job waits for them."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PartsEtaInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/production-ready:
+    post:
+      operationId: productionReady
+      tags: [work-orders]
+      description: "Production tells the crew they can go on. The status changes when the crew is back."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/approve-unknown-cause:
+    post:
+      operationId: approveUnknownCause
+      tags: [work-orders]
+      description: "A manager lets a P1 or P2 job close without a known root cause."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Reason" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/technicians:
+    get:
+      operationId: listTechnicians
+      tags: [work-orders]
+      description: For the supervisor. Technicians who can be assigned, those on duty with the least work first.
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: Technicians
+          content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Technician" } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/work-orders/{id}/attachments:
     post:
       operationId: addAttachment
@@ -583,6 +813,61 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
+  /api/v1/actings:
+    get:
+      operationId: listActings
+      tags: [acting]
+      description: Who stands in for whom. People see their own and administrators see all.
+      parameters: [{ $ref: "#/components/parameters/Page" }, { $ref: "#/components/parameters/PageSize" }]
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageInfo"
+                  - { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Acting" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createActing
+      tags: [acting]
+      description: "A supervisor or manager names a deputy for a while, or an administrator does it for them. A deputy cannot pass the role on."
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/ActingInput" } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Acting" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/actings/deputies:
+    get:
+      operationId: listDeputies
+      tags: [acting]
+      parameters: [{ name: principal_id, in: query, description: For administrators. The caller if left out, schema: { type: string, format: uuid } }]
+      responses:
+        "200":
+          description: People who may stand in
+          content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Person" } } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/actings/{id}/cancel:
+    post:
+      operationId: cancelActing
+      tags: [acting]
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "204": { description: Ended }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /api/v1/users:
     get:
       operationId: listUsers
@@ -738,7 +1023,7 @@ components:
     Me:
       type: object
       additionalProperties: false
-      required: [id, employee_code, name, must_change_password, roles, permissions, scopes, on_duty, csrf_token]
+      required: [id, employee_code, name, must_change_password, roles, permissions, scopes, on_duty, actings, csrf_token]
       properties:
         id: { type: string, format: uuid }
         employee_code: { type: string }
@@ -748,6 +1033,19 @@ components:
         permissions: { type: array, items: { type: string } }
         scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
         on_duty: { type: boolean, description: A technician whose shift is running }
+        actings:
+          type: array
+          description: Roles held right now for somebody who is away. They count only for jobs on that person's lines.
+          items:
+            type: object
+            additionalProperties: false
+            required: [principal_id, principal_name, roles, scopes, ends_at]
+            properties:
+              principal_id: { type: string, format: uuid }
+              principal_name: { type: string }
+              roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+              scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+              ends_at: { type: string, format: date-time }
         csrf_token: { type: string }
     User:
       type: object
@@ -785,7 +1083,7 @@ components:
     Asset:
       type: object
       additionalProperties: false
-      required: [id, asset_code, qr_value, name, criticality, manufacturer, model, serial_no, installed_on, is_active, line_id, line_code, line_name, area_id, area_code, plant_id, plant_code]
+      required: [id, asset_code, qr_value, name, criticality, manufacturer, model, serial_no, installed_on, is_active, line_id, line_code, line_name, area_id, area_code, plant_id, plant_code, status]
       properties:
         id: { type: string, format: uuid }
         asset_code: { type: string }
@@ -804,6 +1102,7 @@ components:
         area_code: { type: string }
         plant_id: { type: string, format: uuid }
         plant_code: { type: string }
+        status: { type: string, enum: [stopped, maintenance, running], description: From its open jobs }
     AssetInput:
       type: object
       additionalProperties: false
@@ -820,13 +1119,14 @@ components:
     Term:
       type: object
       additionalProperties: false
-      required: [id, kind, name, sort_order, is_active]
+      required: [id, kind, name, sort_order, is_active, is_unknown]
       properties:
         id: { type: string, format: uuid }
         kind: { $ref: "#/components/schemas/TermKind" }
         name: { type: string }
         sort_order: { type: integer }
         is_active: { type: boolean }
+        is_unknown: { type: boolean, description: The root cause that says nobody knows. Closing with it needs a reason or approval }
     SlaTarget:
       type: object
       additionalProperties: false
@@ -887,12 +1187,16 @@ components:
       additionalProperties: false
       required: [to]
       properties:
-        to: { type: string, enum: [UnderTriage, Rejected, Cancelled, Duplicate] }
-        reason: { type: string, maxLength: 500, description: Required for Rejected and Cancelled }
+        to: { $ref: "#/components/schemas/WorkOrderStatus" }
+        reason: { type: string, maxLength: 500, description: "Required for Rejected, Cancelled, WaitingParts, WaitingProduction, Reopened and a failed test" }
         duplicate_of_id: { type: string, format: uuid, nullable: true, description: Required for Duplicate }
+        parts_eta: { type: string, format: date-time, nullable: true, description: For WaitingParts }
+        machine_stopped: { type: boolean, default: false, description: For Reopened }
+        breach_reason_id: { type: string, format: uuid, nullable: true, description: For Closed when an SLA target was missed }
+        unknown_cause_reason: { type: string, maxLength: 500, description: For Closed when the root cause of a P3 or P4 job is unknown }
     WorkOrder:
       type: object
-      required: [id, no, type, status, priority, symptom, machine_condition, safety_risk, impact_note, affected_qty, detected_at, reported_at, triaged_at, stopped_since, reporter_id, reporter_name, asset_id, asset_code, asset_name, line_id, line_code, duplicate_of_id, duplicate_of_no, previous_id, previous_no]
+      required: [id, no, type, status, priority, symptom, machine_condition, safety_risk, impact_note, affected_qty, detected_at, reported_at, triaged_at, stopped_since, reporter_id, reporter_name, asset_id, asset_code, asset_name, line_id, line_code, lead_id, lead_name, acknowledged_at, arrived_at, restored_at, closed_at, parts_eta, production_ready_at, failure_category_id, root_cause_id, repair_action_id, diagnosis, breach_reason_id, unknown_cause_reason, exception_approved_by, duplicate_of_id, duplicate_of_no, previous_id, previous_no]
       properties:
         id: { type: string, format: uuid }
         no: { type: string, example: BM-202607-0001 }
@@ -916,6 +1220,21 @@ components:
         line_id: { type: string, format: uuid }
         line_code: { type: string }
         duplicate_of_id: { type: string, format: uuid, nullable: true }
+        lead_id: { type: string, format: uuid, nullable: true }
+        lead_name: { type: string, nullable: true }
+        acknowledged_at: { type: string, format: date-time, nullable: true }
+        arrived_at: { type: string, format: date-time, nullable: true }
+        restored_at: { type: string, format: date-time, nullable: true }
+        closed_at: { type: string, format: date-time, nullable: true }
+        parts_eta: { type: string, format: date-time, nullable: true }
+        production_ready_at: { type: string, format: date-time, nullable: true }
+        failure_category_id: { type: string, format: uuid, nullable: true }
+        root_cause_id: { type: string, format: uuid, nullable: true }
+        repair_action_id: { type: string, format: uuid, nullable: true }
+        diagnosis: { type: string, nullable: true }
+        breach_reason_id: { type: string, format: uuid, nullable: true }
+        unknown_cause_reason: { type: string, nullable: true }
+        exception_approved_by: { type: string, format: uuid, nullable: true }
         duplicate_of_no: { type: string, nullable: true }
         previous_id: { type: string, format: uuid, nullable: true }
         previous_no: { type: string, nullable: true }
@@ -923,20 +1242,28 @@ components:
       allOf:
         - $ref: "#/components/schemas/WorkOrder"
         - type: object
-          required: [sla_target, events, attachments, cancel_request]
+          required: [sla_target, sla, crew, downtimes, work_logs, parts, comments, events, attachments, cancel_request, help_request]
           properties:
             sla_target: { $ref: "#/components/schemas/SlaTarget" }
+            sla: { type: array, items: { $ref: "#/components/schemas/SlaMeter" } }
+            crew: { type: array, items: { $ref: "#/components/schemas/CrewMember" } }
+            downtimes: { type: array, items: { $ref: "#/components/schemas/Period" } }
+            work_logs: { type: array, items: { $ref: "#/components/schemas/WorkLog" } }
+            parts: { type: array, items: { $ref: "#/components/schemas/Part" } }
+            comments: { type: array, items: { $ref: "#/components/schemas/Comment" } }
             events: { type: array, items: { $ref: "#/components/schemas/WorkOrderEvent" } }
             attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
             cancel_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
+            help_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
     WorkOrderEvent:
       type: object
       additionalProperties: false
-      required: [at, status, actor_name, note]
+      required: [at, status, actor_name, on_behalf_of_name, note]
       properties:
         at: { type: string, format: date-time }
         status: { $ref: "#/components/schemas/WorkOrderStatus" }
         actor_name: { type: string }
+        on_behalf_of_name: { type: string, nullable: true }
         note: { type: string, nullable: true }
     WorkOrderRequest:
       type: object
@@ -973,15 +1300,188 @@ components:
         level: { type: string, enum: [info, warning, critical] }
         created_at: { type: string, format: date-time }
         read_at: { type: string, format: date-time, nullable: true }
+    Assignment:
+      type: object
+      additionalProperties: false
+      required: [lead_id]
+      properties:
+        lead_id: { type: string, format: uuid }
+        member_ids: { type: array, items: { type: string, format: uuid } }
+    Dispatch:
+      type: object
+      additionalProperties: false
+      required: [priority, lead_id]
+      properties:
+        priority: { $ref: "#/components/schemas/Priority" }
+        impact_note: { type: string, maxLength: 500, nullable: true }
+        affected_qty: { type: integer, minimum: 0, nullable: true }
+        lead_id: { type: string, format: uuid }
+        member_ids: { type: array, items: { type: string, format: uuid } }
+    HelpInput:
+      type: object
+      additionalProperties: false
+      required: [kind, reason]
+      properties:
+        kind: { type: string, enum: [help, handover] }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    Classification:
+      type: object
+      additionalProperties: false
+      properties:
+        failure_category_id: { type: string, format: uuid, nullable: true }
+        root_cause_id: { type: string, format: uuid, nullable: true }
+        repair_action_id: { type: string, format: uuid, nullable: true }
+        diagnosis: { type: string, maxLength: 2000, nullable: true }
+    WorkLogInput:
+      type: object
+      additionalProperties: false
+      required: [activity, started_at, ended_at]
+      properties:
+        user_id: { type: string, format: uuid, nullable: true, description: The caller if left out }
+        activity: { type: string, minLength: 1, maxLength: 500 }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+    PartInput:
+      type: object
+      additionalProperties: false
+      required: [code, qty]
+      properties:
+        code: { type: string, minLength: 1, maxLength: 50 }
+        name: { type: string, maxLength: 200 }
+        unit: { type: string, maxLength: 30 }
+        qty: { type: number, minimum: 0 }
+    CommentInput:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: { type: string, minLength: 1, maxLength: 1000 }
+    StopCorrection:
+      type: object
+      additionalProperties: false
+      required: [stopped_at, reason]
+      properties:
+        stopped_at: { type: string, format: date-time }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    AssetCorrection:
+      type: object
+      additionalProperties: false
+      required: [asset_id, reason]
+      properties:
+        asset_id: { type: string, format: uuid }
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    PartsEtaInput:
+      type: object
+      additionalProperties: false
+      required: [parts_eta]
+      properties:
+        parts_eta: { type: string, format: date-time }
+    Technician:
+      type: object
+      additionalProperties: false
+      required: [user_id, employee_code, name, on_duty, open_jobs]
+      properties:
+        user_id: { type: string, format: uuid }
+        employee_code: { type: string }
+        name: { type: string }
+        on_duty: { type: boolean }
+        open_jobs: { type: integer }
+    Person:
+      type: object
+      additionalProperties: false
+      required: [user_id, employee_code, name]
+      properties:
+        user_id: { type: string, format: uuid }
+        employee_code: { type: string }
+        name: { type: string }
+    Acting:
+      type: object
+      additionalProperties: false
+      required: [id, principal_id, principal_name, deputy_id, deputy_name, starts_at, ends_at, cancelled_at]
+      properties:
+        id: { type: string, format: uuid }
+        principal_id: { type: string, format: uuid }
+        principal_name: { type: string }
+        deputy_id: { type: string, format: uuid }
+        deputy_name: { type: string }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+        cancelled_at: { type: string, format: date-time, nullable: true }
+    ActingInput:
+      type: object
+      additionalProperties: false
+      required: [deputy_id, starts_at, ends_at]
+      properties:
+        principal_id: { type: string, format: uuid, nullable: true, description: The caller if left out }
+        deputy_id: { type: string, format: uuid }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time }
+    SlaMeter:
+      type: object
+      additionalProperties: false
+      required: [metric, target_minutes, elapsed_minutes, state, done]
+      properties:
+        metric: { type: string, enum: [response, arrival, restoration] }
+        target_minutes: { type: integer }
+        elapsed_minutes: { type: integer }
+        state: { type: string, enum: [ok, warning, escalated, breached, met] }
+        done: { type: boolean }
+    CrewMember:
+      type: object
+      additionalProperties: false
+      required: [user_id, name, role]
+      properties:
+        user_id: { type: string, format: uuid }
+        name: { type: string }
+        role: { type: string, enum: [lead, member] }
+    Period:
+      type: object
+      additionalProperties: false
+      required: [started_at, ended_at]
+      properties:
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time, nullable: true }
+    WorkLog:
+      type: object
+      additionalProperties: false
+      required: [id, user_id, user_name, activity, started_at, ended_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_name: { type: string }
+        activity: { type: string }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+    Part:
+      type: object
+      additionalProperties: false
+      required: [code, name, unit, qty]
+      properties:
+        code: { type: string }
+        name: { type: string }
+        unit: { type: string }
+        qty: { type: number }
+    Comment:
+      type: object
+      additionalProperties: false
+      required: [id, user_id, user_name, text, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        user_id: { type: string, format: uuid }
+        user_name: { type: string }
+        text: { type: string }
+        created_at: { type: string, format: date-time }
     AuditLog:
       type: object
       additionalProperties: false
-      required: [id, at, actor_id, actor_name, entity_type, entity_id, action, before, after]
+      required: [id, at, actor_id, actor_name, on_behalf_of_id, on_behalf_of_name, entity_type, entity_id, action, before, after]
       properties:
         id: { type: integer, format: int64 }
         at: { type: string, format: date-time }
         actor_id: { type: string, format: uuid, nullable: true }
         actor_name: { type: string }
+        on_behalf_of_id: { type: string, format: uuid, nullable: true }
+        on_behalf_of_name: { type: string, nullable: true }
         entity_type: { type: string }
         entity_id: { type: string }
         action: { type: string }

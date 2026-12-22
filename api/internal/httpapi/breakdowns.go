@@ -46,6 +46,10 @@ func (s *server) listWorkOrders(c *fiber.Ctx) error {
 		id := actor(c).User.ID
 		f.ReporterID = &id
 	}
+	if c.QueryBool("assigned") {
+		id := actor(c).User.ID
+		f.CrewID = &id
+	}
 	for _, st := range strings.Split(c.Query("status"), ",") {
 		switch st {
 		case "":
@@ -145,10 +149,7 @@ func (s *server) listNotifications(c *fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	if list == nil {
-		list = []repo.Notification{}
-	}
-	return c.JSON(fiber.Map{"items": list, "total": total, "unread": unread, "page": n, "page_size": size})
+	return c.JSON(fiber.Map{"items": filled(list), "total": total, "unread": unread, "page": n, "page_size": size})
 }
 
 func (s *server) markRead(c *fiber.Ctx) error {
@@ -178,11 +179,4 @@ func (s *server) setDuty(c *fiber.Ctx) error {
 		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
-}
-
-func tidyJob(d service.WorkOrderDetail) service.WorkOrderDetail {
-	if d.Attachments == nil {
-		d.Attachments = []repo.Attachment{}
-	}
-	return d
 }

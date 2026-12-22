@@ -118,7 +118,10 @@ func (s *Service) Authenticate(ctx context.Context, token, ip string) (Actor, er
 	if a.Scopes, err = s.store.Scopes(ctx, a.User.ID); err != nil {
 		return Actor{}, err
 	}
-	a.OnDuty, err = s.store.OnDuty(ctx, a.User.ID)
+	if a.OnDuty, err = s.store.OnDuty(ctx, a.User.ID); err != nil {
+		return Actor{}, err
+	}
+	a.Actings, err = actings(ctx, s.store, a.User.ID)
 	return a, err
 }
 

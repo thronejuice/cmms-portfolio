@@ -47,7 +47,7 @@ func writeMe(c *fiber.Ctx, a service.Actor) error {
 		scopes = authz.Scopes{}
 	}
 	return c.JSON(fiber.Map{"id": a.User.ID, "employee_code": a.User.EmployeeCode, "name": a.User.Name, "must_change_password": a.User.MustChangePassword,
-		"roles": a.Roles, "permissions": perms, "scopes": scopes, "on_duty": a.OnDuty, "csrf_token": a.CSRFToken})
+		"roles": a.Roles, "permissions": perms, "scopes": scopes, "on_duty": a.OnDuty, "actings": filled(a.Actings), "csrf_token": a.CSRFToken})
 }
 
 func (s *server) logout(c *fiber.Ctx) error {
@@ -153,19 +153,21 @@ func (s *server) auditLogs(c *fiber.Ctx) error {
 		return err
 	}
 	type entry struct {
-		ID         int64           `json:"id"`
-		At         time.Time       `json:"at"`
-		ActorID    *uuid.UUID      `json:"actor_id"`
-		ActorName  string          `json:"actor_name"`
-		EntityType string          `json:"entity_type"`
-		EntityID   string          `json:"entity_id"`
-		Action     string          `json:"action"`
-		Before     json.RawMessage `json:"before"`
-		After      json.RawMessage `json:"after"`
+		ID             int64           `json:"id"`
+		At             time.Time       `json:"at"`
+		ActorID        *uuid.UUID      `json:"actor_id"`
+		ActorName      string          `json:"actor_name"`
+		OnBehalfOfID   *uuid.UUID      `json:"on_behalf_of_id"`
+		OnBehalfOfName *string         `json:"on_behalf_of_name"`
+		EntityType     string          `json:"entity_type"`
+		EntityID       string          `json:"entity_id"`
+		Action         string          `json:"action"`
+		Before         json.RawMessage `json:"before"`
+		After          json.RawMessage `json:"after"`
 	}
 	out := make([]entry, len(logs))
 	for i, l := range logs {
-		out[i] = entry{l.ID, l.At.UTC(), l.ActorID, l.ActorName, l.EntityType, l.EntityID, l.Action, l.BeforeJSON, l.AfterJSON}
+		out[i] = entry{l.ID, l.At.UTC(), l.ActorID, l.ActorName, l.OnBehalfOfID, l.OnBehalfOfName, l.EntityType, l.EntityID, l.Action, l.BeforeJSON, l.AfterJSON}
 	}
 	return paged(c, out, total, n, size)
 }

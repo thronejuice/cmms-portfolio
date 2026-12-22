@@ -32,7 +32,7 @@ var (
 // ---- plants, areas and lines
 
 func (s *Service) Places(ctx context.Context, by Actor, k *repo.PlaceKind, inactive bool) ([]repo.Place, error) {
-	return s.store.Places(ctx, k, by.Scopes, inactive)
+	return s.store.Places(ctx, k, by.Reach(), inactive)
 }
 
 type NewPlace struct {
@@ -159,16 +159,16 @@ func (s *Service) UpdatePlace(ctx context.Context, by Actor, k *repo.PlaceKind, 
 
 func (s *Service) Assets(ctx context.Context, by Actor, f repo.AssetFilter, limit, offset int) ([]repo.Asset, int64, error) {
 	f.Q = strings.TrimSpace(f.Q)
-	return s.store.Assets(ctx, by.Scopes, f, limit, offset)
+	return s.store.Assets(ctx, by.Reach(), f, limit, offset)
 }
 
 func (s *Service) Asset(ctx context.Context, by Actor, id uuid.UUID) (repo.Asset, error) {
-	x, err := s.store.AssetBy(ctx, by.Scopes, "id", id)
+	x, err := s.store.AssetBy(ctx, by.Reach(), "id", id)
 	return x, explain(err)
 }
 
 func (s *Service) AssetByQR(ctx context.Context, by Actor, value string) (repo.Asset, error) {
-	x, err := s.store.AssetBy(ctx, by.Scopes, "qr_value", value)
+	x, err := s.store.AssetBy(ctx, by.Reach(), "qr_value", value)
 	return x, explain(err)
 }
 

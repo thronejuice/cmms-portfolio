@@ -125,7 +125,7 @@ func TestPlantLayout(t *testing.T) {
 func TestChoices(t *testing.T) {
 	e := setup(t)
 	admin := e.login("A0001")
-	if n := len(items(admin.want(200, "", "GET", "/api/v1/taxonomy", nil))); n != 32 {
+	if n := len(items(admin.want(200, "", "GET", "/api/v1/taxonomy", nil))); n != 33 {
 		t.Errorf("%d choices", n)
 	}
 	made := admin.want(201, "", "POST", "/api/v1/taxonomy", M{"kind": "root_cause", "name": "Corrosion", "sort_order": 20})

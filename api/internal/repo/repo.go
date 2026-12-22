@@ -44,17 +44,19 @@ type Session struct {
 
 // AuditLog is written in the same transaction as the change it describes.
 type AuditLog struct {
-	ID         int64     `gorm:"->"`
-	At         time.Time `gorm:"->"`
-	ActorID    *uuid.UUID
-	LineID     *uuid.UUID
-	EntityType string
-	EntityID   string
-	Action     string
-	BeforeJSON json.RawMessage `gorm:"column:before_json;type:jsonb"`
-	AfterJSON  json.RawMessage `gorm:"column:after_json;type:jsonb"`
-	IP         string          `gorm:"column:ip"`
-	ActorName  string          `gorm:"->;-:migration"`
+	ID             int64     `gorm:"->"`
+	At             time.Time `gorm:"->"`
+	ActorID        *uuid.UUID
+	OnBehalfOfID   *uuid.UUID
+	LineID         *uuid.UUID
+	EntityType     string
+	EntityID       string
+	Action         string
+	BeforeJSON     json.RawMessage `gorm:"column:before_json;type:jsonb"`
+	AfterJSON      json.RawMessage `gorm:"column:after_json;type:jsonb"`
+	IP             string          `gorm:"column:ip"`
+	ActorName      string          `gorm:"->;-:migration"`
+	OnBehalfOfName *string         `gorm:"->;-:migration"`
 }
 
 type Store struct{ db *gorm.DB }
@@ -309,7 +311,7 @@ func (s *Store) ListAudit(ctx context.Context, scopes authz.Scopes, f AuditFilte
 	if err = db.Count(&total).Error; err != nil {
 		return
 	}
-	err = db.Select("audit_logs.*, coalesce(u.name, '') AS actor_name").Joins("LEFT JOIN users u ON u.id = actor_id").
+	err = db.Select("audit_logs.*, coalesce(u.name, '') AS actor_name, b.name AS on_behalf_of_name").Joins("LEFT JOIN users u ON u.id = actor_id LEFT JOIN users b ON b.id = on_behalf_of_id").
 		Order("audit_logs.id DESC").Limit(limit).Offset(offset).Find(&logs).Error
 	return
 }

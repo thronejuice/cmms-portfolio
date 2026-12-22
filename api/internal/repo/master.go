@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/thronejuice/cmms-portfolio/api/internal/authz"
+	"github.com/thronejuice/cmms-portfolio/api/internal/domain"
 )
 
 // PlaceKind is a level of the plant layout. Plants hold areas, areas hold lines, lines hold machines.
@@ -114,11 +115,15 @@ type Asset struct {
 	AreaCode     string    `json:"area_code"`
 	PlantID      uuid.UUID `json:"plant_id"`
 	PlantCode    string    `json:"plant_code"`
+	Status       string    `json:"status"` // from its open jobs
 }
 
 const (
 	assetColumns = `SELECT x.id, x.asset_code, x.qr_value, x.name, x.criticality, x.manufacturer, x.model, x.serial_no, to_char(x.installed_on, 'YYYY-MM-DD') AS installed_on, x.is_active,
-		l.id AS line_id, l.code AS line_code, l.name AS line_name, a.id AS area_id, a.code AS area_code, p.id AS plant_id, p.code AS plant_code`
+		l.id AS line_id, l.code AS line_code, l.name AS line_name, a.id AS area_id, a.code AS area_code, p.id AS plant_id, p.code AS plant_code,
+		CASE WHEN EXISTS (SELECT 1 FROM work_orders w JOIN downtime_events d ON d.wo_id = w.id WHERE w.asset_id = x.id AND d.ended_at IS NULL) THEN 'stopped'
+			WHEN EXISTS (SELECT 1 FROM work_orders w WHERE w.asset_id = x.id AND w.status IN ('OnSite', 'Diagnosing', 'Repairing', 'WaitingParts', 'WaitingProduction', 'Testing')) THEN 'maintenance'
+			ELSE 'running' END AS status`
 	assetTables = ` FROM assets x JOIN production_lines l ON l.id = x.line_id JOIN areas a ON a.id = l.area_id JOIN plants p ON p.id = a.plant_id`
 )
 
@@ -192,6 +197,7 @@ type Term struct {
 	Name      string    `json:"name"`
 	SortOrder int       `json:"sort_order"`
 	IsActive  bool      `json:"is_active"`
+	IsUnknown bool      `json:"is_unknown"` // the root cause that says nobody knows
 }
 
 func (Term) TableName() string { return "taxonomy_terms" }
@@ -209,6 +215,10 @@ func (s *Store) LockTerm(ctx context.Context, id uuid.UUID) (t Term, err error) 
 	return t, found(s.db.WithContext(ctx).Clauses(forUpdate).Take(&t, "id = ?", id).Error)
 }
 
+func (s *Store) Term(ctx context.Context, id uuid.UUID) (t Term, err error) {
+	return t, found(s.db.WithContext(ctx).Take(&t, "id = ?", id).Error)
+}
+
 func (s *Store) CreateTerm(ctx context.Context, t *Term) error {
 	return s.db.WithContext(ctx).Create(t).Error
 }
@@ -219,16 +229,7 @@ func (s *Store) UpdateTerm(ctx context.Context, t Term) error {
 
 // ---- SLA
 
-// SLATarget is the promise for one priority. BreachRole is told when it is missed.
-type SLATarget struct {
-	Priority           string `json:"priority"`
-	ResponseMinutes    int    `json:"response_minutes"`
-	ArrivalMinutes     int    `json:"arrival_minutes"`
-	RestorationMinutes int    `json:"restoration_minutes"`
-	WarningPercent     int    `json:"warning_percent"`
-	EscalationPercent  int    `json:"escalation_percent"`
-	BreachRole         string `json:"breach_role"`
-}
+type SLATarget = domain.SLATarget
 
 // SLAVersion holds P1–P4 together. A nil plant means every plant without a version of its own.
 type SLAVersion struct {
