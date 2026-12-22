@@ -1,8 +1,48 @@
-# Portfolio demo: frontend only (mock data, no backend/DB needed).
-# The Go Fiber API, PostgreSQL and MinIO services are added in Release 1 (see docs/PLAN.md).
+# Local development only: demo passwords, plain HTTP, ports open to this machine alone.
+# The web app still runs on its own mock data; it moves to the API in phase B7 (see docs/BACKEND_PLAN.md).
+x-db: &db postgres://cmms:cmms-local-only@postgres:5432/cmms?sslmode=disable
+
 services:
   web:
     build: ./web
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     environment:
       NEXT_PUBLIC_API_MODE: mock
+
+  api:
+    build: ./api
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      DATABASE_URL: *db
+      COOKIE_SECURE: "false"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    build: ./api
+    command: ["sh", "-c", "migrate up && migrate seed"]
+    environment:
+      DATABASE_URL: *db
+      SEED_PASSWORD: demo-password
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:16-alpine
+    ports: ["127.0.0.1:5432:5432"]
+    environment:
+      POSTGRES_USER: cmms
+      POSTGRES_PASSWORD: cmms-local-only
+      POSTGRES_DB: cmms
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cmms -h 127.0.0.1"]
+      interval: 2s
+      retries: 15
+
+volumes:
+  pgdata:

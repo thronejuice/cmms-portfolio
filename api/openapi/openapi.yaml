@@ -1,0 +1,296 @@
+openapi: 3.0.3
+info:
+  title: CMMS API
+  version: 0.1.0
+  description: |
+    Source of truth for the API contract. TypeScript types for the web app are generated from this file.
+    Times are RFC 3339 in UTC. Every change needs the `X-CSRF-Token` header, taken from `POST /auth/login` or `GET /me`.
+servers: [{ url: / }]
+security: [{ session: [] }]
+paths:
+  /healthz:
+    get: { operationId: healthz, security: [], tags: [ops], responses: { "200": { $ref: "#/components/responses/Status" } } }
+  /readyz:
+    get: { operationId: readyz, security: [], tags: [ops], responses: { "200": { $ref: "#/components/responses/Status" }, "503": { $ref: "#/components/responses/Error" } } }
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      tags: [auth]
+      security: []
+      description: Sets the session cookie. After 5 wrong passwords for one person from one address, further tries are refused for up to 15 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [employee_code, password]
+              properties: { employee_code: { type: string }, password: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Me" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "204": { description: Signed out }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/auth/change-password:
+    post:
+      operationId: changePassword
+      tags: [auth]
+      description: Signs the person out on every other device.
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [current_password, new_password]
+              properties: { current_password: { type: string }, new_password: { type: string, description: 10 to 128 characters } }
+      responses:
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /api/v1/me:
+    get:
+      operationId: getMe
+      tags: [auth]
+      responses:
+        "200": { $ref: "#/components/responses/Me" }
+        "401": { $ref: "#/components/responses/Error" }
+  /api/v1/lines:
+    get:
+      operationId: listLines
+      tags: [organization]
+      description: Active production lines within the caller's scope.
+      responses:
+        "200":
+          description: Lines
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties: { items: { type: array, items: { $ref: "#/components/schemas/Line" } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/users:
+    get:
+      operationId: listUsers
+      tags: [admin]
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: q, in: query, description: Part of the employee code or name, schema: { type: string } }
+      responses:
+        "200":
+          description: Users
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/PageInfo" }
+                  - { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/User" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createUser
+      tags: [admin]
+      description: The temporary password is returned once and must be changed at first sign-in. A user without scopes sees nothing.
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [employee_code, name, roles]
+              properties:
+                employee_code: { type: string }
+                name: { type: string }
+                email: { type: string, nullable: true }
+                roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+                scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user, temporary_password]
+                properties: { user: { $ref: "#/components/schemas/User" }, temporary_password: { type: string } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/users/{id}:
+    patch:
+      operationId: updateUser
+      tags: [admin]
+      description: Changes only the fields sent. Deactivating a user ends their sessions at once.
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string }
+                email: { type: string, description: An empty string clears it }
+                status: { type: string, enum: [active, inactive] }
+                roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+                scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/User" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/users/{id}/reset-password:
+    post:
+      operationId: resetPassword
+      tags: [admin]
+      description: Ends the user's sessions and returns a temporary password, shown once.
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      responses:
+        "200":
+          description: Reset
+          content: { application/json: { schema: { type: object, required: [temporary_password], properties: { temporary_password: { type: string } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/audit-logs:
+    get:
+      operationId: listAuditLogs
+      tags: [admin]
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { name: entity_type, in: query, schema: { type: string } }
+        - { name: entity_id, in: query, schema: { type: string } }
+        - { name: from, in: query, description: Inclusive, schema: { type: string, format: date-time } }
+        - { name: to, in: query, description: Exclusive, schema: { type: string, format: date-time } }
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - { $ref: "#/components/schemas/PageInfo" }
+                  - { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/AuditLog" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: __Host-cmms_session, description: Named cmms_session when COOKIE_SECURE is false }
+  parameters:
+    Csrf: { name: X-CSRF-Token, in: header, required: true, schema: { type: string } }
+    Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+  responses:
+    Status: { description: OK, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string } } } } } }
+    Me: { description: The signed-in person, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+    Error: { description: Refused, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, details, request_id]
+      properties:
+        code: { type: string, description: Stable identifier for programs }
+        message: { type: string, description: Thai text for people }
+        details: { type: array, items: { type: string } }
+        request_id: { type: string }
+    Role: { type: string, enum: [operator, technician, supervisor, manager, prod_supervisor, admin, viewer] }
+    Scope:
+      type: object
+      additionalProperties: false
+      description: A null area or line means all of them.
+      required: [plant_id]
+      properties:
+        plant_id: { type: string, format: uuid }
+        area_id: { type: string, format: uuid, nullable: true }
+        line_id: { type: string, format: uuid, nullable: true }
+    Me:
+      type: object
+      additionalProperties: false
+      required: [id, employee_code, name, must_change_password, roles, permissions, scopes, csrf_token]
+      properties:
+        id: { type: string, format: uuid }
+        employee_code: { type: string }
+        name: { type: string }
+        must_change_password: { type: boolean, description: "Until this is false only /me, logout and change-password work" }
+        roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+        permissions: { type: array, items: { type: string } }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+        csrf_token: { type: string }
+    User:
+      type: object
+      additionalProperties: false
+      required: [id, employee_code, name, email, status, must_change_password, roles, scopes]
+      properties:
+        id: { type: string, format: uuid }
+        employee_code: { type: string }
+        name: { type: string }
+        email: { type: string, nullable: true }
+        status: { type: string, enum: [active, inactive] }
+        must_change_password: { type: boolean }
+        roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+    Line:
+      type: object
+      additionalProperties: false
+      required: [id, code, name, area_id, area_code, plant_id, plant_code]
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+        area_id: { type: string, format: uuid }
+        area_code: { type: string }
+        plant_id: { type: string, format: uuid }
+        plant_code: { type: string }
+    AuditLog:
+      type: object
+      additionalProperties: false
+      required: [id, at, actor_id, actor_name, entity_type, entity_id, action, before, after]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        actor_id: { type: string, format: uuid, nullable: true }
+        actor_name: { type: string }
+        entity_type: { type: string }
+        entity_id: { type: string }
+        action: { type: string }
+        before: { type: object, nullable: true }
+        after: { type: object, nullable: true }
+    PageInfo:
+      type: object
+      required: [total, page, page_size]
+      properties: { total: { type: integer }, page: { type: integer }, page_size: { type: integer } }

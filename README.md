@@ -6,13 +6,14 @@ A portfolio project: a Computerized Maintenance Management System (CMMS) built a
 
 > **All data is fictional** ("Demo Auto Parts Co."). No real company, people, assets or figures. Feature scope was inspired by [Atlas CMMS](https://github.com/Grashjs/cmms) (AGPLv3); this project is a from-scratch rewrite and contains none of its code.
 
-**Stack:** Next.js (App Router) · TypeScript · Tailwind · Recharts — planned backend: Go Fiber · PostgreSQL (GORM) · MinIO · Docker Compose.
+**Stack:** Next.js (App Router) · TypeScript · Tailwind · Recharts — Go Fiber · PostgreSQL (GORM) · OpenAPI · Docker Compose. Planned: MinIO for files.
 
 ## Status
 
 | Phase | State |
 |---|---|
 | Frontend demo (mock data, swappable API layer) | ✅ this repo, `web/` |
+| API: sign-in, roles, scopes, user admin, audit log (`api/`) | ✅ phases B0–B1, not connected to the web app yet |
 | Go Fiber API + PostgreSQL (Release 1) | planned — see [docs/PLAN.md](docs/PLAN.md) and [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) |
 
 ## What the demo shows
@@ -46,6 +47,17 @@ docker compose up --build
 ```
 
 Data lives in one browser (`localStorage`), so a job reported on one device does not appear on another. The API layer (`web/src/lib/api.ts`) exposes a `CmmsApi` interface; set `NEXT_PUBLIC_API_MODE=http` once the Go API exists.
+
+### API
+
+`docker compose up --build` also starts PostgreSQL and the API on http://localhost:8080, with the same fictional people as the web demo (for example `A0001`, password `demo-password`). The contract is [`api/openapi/openapi.yaml`](api/openapi/openapi.yaml).
+
+```bash
+cd api
+TEST_DATABASE_URL='postgres://cmms:cmms-local-only@localhost:5432/cmms?sslmode=disable' go test ./...
+```
+
+After changing the contract, run `npm run gen:api` in `web/` to refresh the TypeScript types. For a real installation, create the first administrator with `migrate admin <employee-code> <name>`; do not run `migrate seed`.
 
 ## Screenshots
 

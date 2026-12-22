@@ -1,7 +1,17 @@
 # Backend Plan — Go Fiber API
 
 > ข้อมูลและตัวเลขในเอกสารนี้เป็นสมมติสำหรับ portfolio · กฎธุรกิจอ้างอิง [PLAN.md](PLAN.md) §2
-> เอกสารนี้เป็นแผนออกแบบ ยังไม่มีโค้ดฝั่ง backend ใน repo
+> **สถานะ:** B0 และ B1 ทำแล้ว (โค้ดอยู่ใน `api/`) · B2–B7 ยังไม่เริ่ม · เว็บยังใช้ข้อมูลจำลองจนถึง B7
+
+### จุดที่ทำต่างจากแผนเดิม (B0–B1)
+
+- **OpenAPI 3.0.3** แทน 3.1 เพราะเครื่องมือฝั่ง Go ที่ใช้ตรวจ response ใน test รองรับเต็มที่กว่า
+- **test กับฐานข้อมูล** ใช้ PostgreSQL จาก `TEST_DATABASE_URL` และสร้างฐานใหม่ให้ทุก test แทน testcontainers
+- **MinIO** เลื่อนไปเพิ่มพร้อมไฟล์แนบใน B3 ต้องเลือกแหล่ง image ก่อน เพราะดึง `minio/minio` จาก Docker Hub ไม่ได้
+- `repo` เป็น struct ตรง ๆ ไม่มี interface เพราะมีแบบเดียวและ test ใช้ฐานจริง
+- `roles`/`permissions` ใช้ `code` เป็น key · `login_attempts`/`audit_logs` ใช้เลขเรียงแทน UUID · สิทธิ์ของแต่ละเฟสเพิ่มใน migration ของเฟสนั้น
+- `plants`/`areas`/`production_lines` สร้างตั้งแต่ B1 เพราะขอบเขตของผู้ใช้อ้างถึง
+- **ค้างไว้:** ลบ session และ `login_attempts` เก่า (B5 พร้อม scheduler) · audit ของใบงานต้องกรองตามไลน์ (B4)
 
 > **ต้นแบบกฎธุรกิจ:** `web/src/lib/engine.ts` และ `engine.test.ts` คือพฤติกรรมที่ตกลงแล้ว ให้ย้ายกรณีทดสอบไปเป็น test ของ `internal/domain`
 
@@ -158,8 +168,8 @@ HTTPS (nginx) · cookie HttpOnly/Secure/SameSite · CSRF · rate limit login แ
 
 | Phase | งาน | Acceptance |
 |---|---|---|
-| **B0 Skeleton** (≈1 สัปดาห์) | `api/` โครง, config, Fiber, healthz, compose (postgres+minio), golang-migrate, CI (lint/test/build), OpenAPI เริ่มต้น + gen client | `docker compose up` ได้ · CI เขียว · `/healthz` ตอบ |
-| **B1 Identity** (≈1–2 สัปดาห์) | users/roles/permissions/scopes, session+CSRF, login/lockout, audit พื้นฐาน, seed บทบาท | login/logout ได้ · ทดสอบ permission/scope ผ่าน · session ถูกเพิกถอนทันที |
+| **B0 Skeleton** ✅ (≈1 สัปดาห์) | `api/` โครง, config, Fiber, healthz, compose (postgres+minio), golang-migrate, CI (lint/test/build), OpenAPI เริ่มต้น + gen client | `docker compose up` ได้ · CI เขียว · `/healthz` ตอบ |
+| **B1 Identity** ✅ (≈1–2 สัปดาห์) | users/roles/permissions/scopes, session+CSRF, login/lockout, audit พื้นฐาน, seed บทบาท | login/logout ได้ · ทดสอบ permission/scope ผ่าน · session ถูกเพิกถอนทันที |
 | **B2 Master data** (≈1–2 สัปดาห์) | plants/areas/lines/assets + QR, failure taxonomy, sequences, SLA configs + escalations (+ versioning) | สร้าง/ค้นหาเครื่อง, QR resolve ถูก, แก้ SLA ไม่กระทบใบเก่า |
 | **B3 Breakdown & Triage** (≈2 สัปดาห์) | breakdown report (idempotent), ไฟล์ MinIO, triage, duplicate/cancel/reject, notifications + polling | พนักงานผลิตแจ้งได้ · หัวหน้าคัดกรองได้ · ไฟล์ตรวจชนิด/ขนาด/สิทธิ์ |
 | **B4 Work order engine** (≈3 สัปดาห์) | workflow service ครบ 16 สถานะ, assignments, work logs, labor, parts, downtime, waiting periods, classification, verification, close/reopen | transition ผิดถูกปฏิเสธ · ปิดงานถูกบล็อกเมื่อข้อมูลไม่ครบ · concurrency ปลอดภัย |
