@@ -46,7 +46,7 @@ test("two people act on the same job: the second sees why it was refused", async
   const other = await as("M3001"); await signedIn(other); await other.goto(url);
   await press(other, "ยกเลิกงาน"); await other.getByLabel("เหตุผลที่ยกเลิก *").fill("แจ้งผิดเครื่อง");
   await press(boss, "ยกเลิกงาน"); await boss.getByLabel("เหตุผลที่ยกเลิก *").fill("แจ้งซ้ำ"); await press(boss, "ยืนยัน: ยกเลิกงาน"); await expect(boss.getByText("ใบงานนี้จบแล้ว")).toBeVisible();
-  await press(other, "ยืนยัน: ยกเลิกงาน"); await expect(other.locator("div[role=alert]")).toBeVisible(); await expect(other.getByText("ใบงานนี้จบแล้ว")).toBeVisible();
+  await press(other, "ยืนยัน: ยกเลิกงาน"); await expect(other.getByText(/สถานะของใบงานเปลี่ยนไปแล้ว/)).toBeVisible(); await expect(other.getByText("ใบงานนี้จบแล้ว")).toBeVisible();
 });
 
 test("a report that lost its connection is sent once", async ({ as }) => {
