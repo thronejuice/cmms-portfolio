@@ -6,3 +6,4 @@ node_modules/
 .DS_Store
 api/data/
 deploy/backups/
+deploy/uat-root-ca.crt

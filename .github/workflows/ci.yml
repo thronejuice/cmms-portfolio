@@ -50,3 +50,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: deploy/rehearse.sh
+      # The test system for UAT, on the empty machine that the rehearsal leaves: installed, run again, and wiped.
+      - env: { HTTP_PORT: "0", HTTPS_PORT: "0" }
+        run: |
+          deploy/uat.sh 127.0.0.1
+          count() { docker compose -f deploy/docker-compose.yml exec -T postgres psql -U cmms -Atc 'SELECT count(*) FROM plants'; }
+          docker compose -f deploy/docker-compose.yml exec -T postgres psql -U cmms -qc "INSERT INTO plants (code, name) VALUES ('X', 'left over')"
+          deploy/uat.sh 127.0.0.1 && [ "$(count)" = 2 ]
+          deploy/uat.sh 127.0.0.1 --wipe && [ "$(count)" = 1 ]
+          sed -i /UAT_PASSWORD=/d deploy/.env
+          ! deploy/uat.sh 127.0.0.1 --wipe && [ "$(count)" = 1 ]
