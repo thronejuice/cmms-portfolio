@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -60,7 +61,10 @@ type AuditLog struct {
 	EntityName     *string         `gorm:"->;-:migration"` // what people call it: a job number, a machine code, a name
 }
 
-type Store struct{ db *gorm.DB }
+type Store struct {
+	db      *gorm.DB
+	targets *sync.Map // the targets of each SLA version by priority, which never change once written
+}
 
 func Open(databaseURL string) (*Store, error) {
 	db, err := gorm.Open(postgres.Open(databaseURL), &gorm.Config{Logger: logger.Discard, SkipDefaultTransaction: true})
@@ -73,7 +77,7 @@ func Open(databaseURL string) (*Store, error) {
 	}
 	pool.SetMaxOpenConns(20)
 	pool.SetConnMaxIdleTime(5 * time.Minute)
-	return &Store{db}, nil
+	return &Store{db, &sync.Map{}}, nil
 }
 
 func (s *Store) Close() error {
@@ -94,7 +98,7 @@ func (s *Store) Ping(ctx context.Context) error {
 
 // Tx runs fn in one transaction. Use only the Store passed to fn inside it.
 func (s *Store) Tx(ctx context.Context, fn func(*Store) error) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(&Store{tx}) })
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(&Store{tx, s.targets}) })
 }
 
 // Lock serializes transactions that use the same key until they end.

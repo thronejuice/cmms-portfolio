@@ -32,9 +32,46 @@ func (s *Store) EndPause(ctx context.Context, wo uuid.UUID, at time.Time) (bool,
 	return res.RowsAffected > 0, res.Error
 }
 
-// OpenJobs lists every breakdown whose machine is not back yet, on all lines. It is for background work only.
-func (s *Store) OpenJobs(ctx context.Context) (list []WorkOrder, err error) {
-	err = s.db.WithContext(ctx).Raw(workOrderColumns+workOrderTables+" WHERE w.type = 'BM' AND w.status IN ? ORDER BY w.reported_at", domain.ActiveStatuses()).Scan(&list).Error
+// OpenJob is a breakdown whose machine is not back yet, with its clocks and the alerts already sent for its priority.
+type OpenJob struct {
+	WorkOrder
+	Restorations []domain.Period `gorm:"-"`
+	Pauses       []domain.Period `gorm:"-"`
+	Sent         []SLAAlert      `gorm:"-"`
+}
+
+// OpenJobs lists them on all lines, with a fixed number of queries. It is for background work only.
+func (s *Store) OpenJobs(ctx context.Context) (list []OpenJob, err error) {
+	db := s.db.WithContext(ctx)
+	if err = db.Raw(`SELECT w.id, w.wo_no AS no, w.status, w.priority, w.reported_at, w.acknowledged_at, w.arrived_at, w.sla_version_id FROM work_orders w
+		WHERE w.type = 'BM' AND w.status IN ? ORDER BY w.reported_at`, domain.ActiveStatuses()).Scan(&list).Error; err != nil || len(list) == 0 {
+		return
+	}
+	ids := make([]uuid.UUID, len(list))
+	for i, w := range list {
+		ids[i] = w.ID
+	}
+	_, restorations, pauses, err := s.clocks(ctx, ids)
+	if err != nil {
+		return
+	}
+	var alerts []struct {
+		WOID     uuid.UUID `gorm:"column:wo_id"`
+		Priority string
+		SLAAlert
+	}
+	err = db.Raw("SELECT wo_id, priority, metric, level FROM sla_alerts WHERE wo_id = ANY(?::uuid[])", array(ids)).Scan(&alerts).Error
+	sent := map[uuid.UUID]map[string][]SLAAlert{}
+	for _, a := range alerts {
+		if sent[a.WOID] == nil {
+			sent[a.WOID] = map[string][]SLAAlert{}
+		}
+		sent[a.WOID][a.Priority] = append(sent[a.WOID][a.Priority], a.SLAAlert)
+	}
+	for i := range list {
+		w := &list[i]
+		w.Restorations, w.Pauses, w.Sent = restorations[w.ID], pauses[w.ID], sent[w.ID][w.Priority]
+	}
 	return
 }
 

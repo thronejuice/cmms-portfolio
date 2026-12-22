@@ -76,7 +76,8 @@ type KPIReport struct {
 
 type measuredJob struct {
 	repo.ReportJob
-	meters []domain.Meter
+	meters                []domain.Meter
+	downtime, restoration float64 // minutes, up to now while a clock runs
 }
 
 // JobRisk is a job with its SLA clocks.
@@ -101,7 +102,7 @@ type Dashboard struct {
 
 // Dashboard shows how things are at this moment on the lines the caller may see.
 func (s *Service) Dashboard(ctx context.Context, by Actor) (d Dashboard, err error) {
-	jobs, err := s.measured(ctx, s.store, by, repo.ReportFilter{Statuses: append(domain.ActiveStatuses(), domain.Restored)})
+	jobs, err := s.measured(ctx, s.store, by, repo.ReportFilter{Statuses: append(domain.ActiveStatuses(), domain.Restored)}, true)
 	if err != nil {
 		return
 	}
@@ -141,7 +142,11 @@ func (s *Service) Dashboard(ctx context.Context, by Actor) (d Dashboard, err err
 }
 
 // KPIs reports on the breakdowns that were reported on the given days, next to the same number of days before.
-func (s *Service) KPIs(ctx context.Context, by Actor, f repo.ReportFilter) (r KPIReport, err error) {
+func (s *Service) KPIs(ctx context.Context, by Actor, f repo.ReportFilter) (KPIReport, error) {
+	return s.kpis(ctx, by, f, false)
+}
+
+func (s *Service) kpis(ctx context.Context, by Actor, f repo.ReportFilter, details bool) (r KPIReport, err error) {
 	from, err1 := time.Parse(time.DateOnly, f.From)
 	to, err2 := time.Parse(time.DateOnly, f.To)
 	days := int(to.Sub(from).Hours()/24) + 1
@@ -162,7 +167,7 @@ func (s *Service) KPIs(ctx context.Context, by Actor, f repo.ReportFilter) (r KP
 	var all []measuredJob
 	var machinesBefore []repo.ReportMachine
 	err = s.store.Snapshot(ctx, func(st *repo.Store) (err error) {
-		if all, err = s.measured(ctx, st, by, both); err != nil {
+		if all, err = s.measured(ctx, st, by, both, details); err != nil {
 			return
 		}
 		if r.machines, err = st.ReportMachines(ctx, by.Reach(), f); err != nil {
@@ -187,8 +192,8 @@ func (s *Service) KPIs(ctx context.Context, by Actor, f repo.ReportFilter) (r KP
 	return
 }
 
-func (s *Service) measured(ctx context.Context, st *repo.Store, by Actor, f repo.ReportFilter) ([]measuredJob, error) {
-	jobs, err := st.ReportJobs(ctx, by.Reach(), f, maxReportJobs+1)
+func (s *Service) measured(ctx context.Context, st *repo.Store, by Actor, f repo.ReportFilter, details bool) ([]measuredJob, error) {
+	jobs, err := st.ReportJobs(ctx, by.Reach(), f, details, maxReportJobs+1)
 	if err != nil {
 		return nil, err
 	}
@@ -199,14 +204,13 @@ func (s *Service) measured(ctx context.Context, st *repo.Store, by Actor, f repo
 	if err != nil {
 		return nil, err
 	}
-	versions := slaVersions{}
 	out := make([]measuredJob, len(jobs))
 	for i, j := range jobs {
-		v, err := versions.get(ctx, st, j.SLAVersionID)
+		target, err := st.SLATarget(ctx, j.SLAVersionID, j.Priority)
 		if err != nil {
 			return nil, err
 		}
-		out[i] = measuredJob{j, domain.Meters(targetFor(v, j.Priority), j.ReportedAt, j.AcknowledgedAt, j.ArrivedAt, j.Restorations, j.Pauses, now)}
+		out[i] = measuredJob{j, domain.Meters(target, j.ReportedAt, j.AcknowledgedAt, j.ArrivedAt, j.Restorations, j.Pauses, now), domain.Minutes(j.Downtimes, now), domain.Minutes(j.Restorations, now)}
 	}
 	return out, nil
 }
@@ -218,7 +222,7 @@ func kpi(jobs []measuredJob, machines []repo.ReportMachine) (k KPI) {
 	met, known := map[string]int{}, map[string]int{}
 	for _, j := range jobs {
 		failed[j.AssetID] = true
-		k.DowntimeMinutes += j.DowntimeMinutes
+		k.DowntimeMinutes += j.downtime
 		if j.RepeatOfID != nil {
 			repeated[j.AssetID] = true
 		}
@@ -226,7 +230,7 @@ func kpi(jobs []measuredJob, machines []repo.ReportMachine) (k KPI) {
 			response = append(response, j.AcknowledgedAt.Sub(j.ReportedAt).Minutes())
 		}
 		if j.RestoredAt != nil {
-			handsOn, restoration = append(handsOn, j.HandsOnMinutes), append(restoration, j.RestorationMinutes)
+			handsOn, restoration = append(handsOn, j.HandsOnMinutes), append(restoration, j.restoration)
 		}
 		if domain.Breached(j.meters) {
 			k.BreachedJobs++
@@ -298,10 +302,10 @@ func (r *KPIReport) breakDown(from time.Time, days int) {
 	for _, j := range r.jobs {
 		d := day[j.Day]
 		d.Breakdowns++
-		d.DowntimeMinutes += j.DowntimeMinutes
+		d.DowntimeMinutes += j.downtime
 		for _, p := range []*ReportPlace{&r.ByLine[lines[j.LineID]], &r.ByAsset[assets[j.AssetID]]} {
 			p.Breakdowns++
-			p.DowntimeMinutes += j.DowntimeMinutes
+			p.DowntimeMinutes += j.downtime
 		}
 		if j.FailureCategory != nil {
 			categories[*j.FailureCategory]++
@@ -342,7 +346,7 @@ func (s *Service) ReportFile(ctx context.Context, by Actor, f repo.ReportFilter,
 	if !ok {
 		return "", nil, invalid("format: ต้องเป็น csv, xlsx หรือ pdf")
 	}
-	r, err := s.KPIs(ctx, by, f)
+	r, err := s.kpis(ctx, by, f, true)
 	if err != nil {
 		return "", nil, err
 	}
@@ -414,16 +418,16 @@ var reportColumns = []struct {
 	{export.Column{Head: "ช่างหลัก"}, func(j measuredJob) any { return text(j.LeadName) }},
 	{export.Column{Head: "เวลาแจ้ง", Width: 25}, func(j measuredJob) any { return j.local(&j.ReportedAt) }},
 	{export.Column{Head: "เครื่องหยุด"}, func(j measuredJob) any {
-		if !j.FirstStoppedAt.Valid {
+		if len(j.Downtimes) == 0 {
 			return nil
 		}
-		return j.local(&j.FirstStoppedAt.Time)
+		return j.local(&j.Downtimes[0].StartedAt)
 	}},
 	{export.Column{Head: "รับทราบ"}, func(j measuredJob) any { return j.local(j.AcknowledgedAt) }},
 	{export.Column{Head: "ถึงหน้างาน"}, func(j measuredJob) any { return j.local(j.ArrivedAt) }},
 	{export.Column{Head: "กลับมาผลิต"}, func(j measuredJob) any { return j.local(j.RestoredAt) }},
 	{export.Column{Head: "ปิดงาน"}, func(j measuredJob) any { return j.local(j.ClosedAt) }},
-	{export.Column{Head: "Downtime (นาที)", Width: 24}, func(j measuredJob) any { return *rounded(j.DowntimeMinutes) }},
+	{export.Column{Head: "Downtime (นาที)", Width: 24}, func(j measuredJob) any { return *rounded(j.downtime) }},
 	{export.Column{Head: "ซ่อมจริง (นาที)", Width: 23}, func(j measuredJob) any { return *rounded(j.HandsOnMinutes) }},
 	{export.Column{Head: "Response", Width: 16}, func(j measuredJob) any { return j.verdict("response") }},
 	{export.Column{Head: "Arrival", Width: 14}, func(j measuredJob) any { return j.verdict("arrival") }},

@@ -16,7 +16,6 @@ export const USERS: User[] = [
   { id: "u7", name: "ผู้ดูแลระบบ", role: "admin", employeeCode: "A0001" },
   { id: "u8", name: "มานี ตรวจดี", role: "viewer", employeeCode: "Q5001" },
 ];
-export const userName = (id?: string) => USERS.find((u) => u.id === id)?.name ?? id ?? "-";
 
 export const LINES = ["LN-01 ปั๊มขึ้นรูป", "LN-02 เชื่อม", "LN-03 CNC", "LN-04 ฉีดพลาสติก", "LN-05 ประกอบ"];
 

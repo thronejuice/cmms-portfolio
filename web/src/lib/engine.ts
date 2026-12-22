@@ -65,8 +65,13 @@ export const authorityFor = (db: Db, userId: string, now: string, roles: Role[],
 const holders = (db: Db, role: Role, now: string) => USERS.filter((u) => authorityFor(db, u.id, now, [role])).map((u) => u.id);
 
 export const isCrew = (wo: WorkOrder, userId: string) => wo.lead === userId || wo.members.includes(userId);
-/** Anyone who worked on the repair may not confirm the machine or close the job. */
-export const didRepair = (wo: WorkOrder, userId: string) => isCrew(wo, userId) || wo.workLogs.some((l) => l.user === userId) || !!wo.workers?.includes(userId);
+/** The steps only a technician takes. A failed test also goes back to Repairing, but that is the decision of production. */
+const tookStep = (wo: WorkOrder, userId: string) => wo.events.some((e, i) => {
+  const from = wo.events[i - 1]?.status;
+  return e.actor === userId && e.status !== from && (["OnSite", "Diagnosing", "Testing"].includes(e.status) || (e.status === "Repairing" && from !== "Testing"));
+});
+/** Anyone who worked on the repair may not confirm the machine or close the job, also after it was given to somebody else. */
+export const didRepair = (wo: WorkOrder, userId: string) => isCrew(wo, userId) || tookStep(wo, userId) || wo.workLogs.some((l) => l.user === userId) || !!wo.workers?.includes(userId);
 export const isUrgent = (wo: WorkOrder) => wo.type === "BM" && (wo.safetyRisk || wo.downtimes.some((d) => !d.end));
 
 function authorityToMove(db: Db, wo: WorkOrder, t: Transition, userId: string, now: string): Authority | undefined {
@@ -177,7 +182,8 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
         wo.acknowledgedAt ??= now;
       }
       if (cmd.to === "OnSite") wo.arrivedAt ??= now;
-      if (cmd.to === "Restored") { wo.restoredAt = now; for (const p of [...wo.downtimes, ...wo.restoration]) p.end ??= now; }
+      if (cmd.to === "Restored") wo.restoredAt = now;
+      if (cmd.to === "Restored" || isVoid(cmd.to)) for (const p of [...wo.downtimes, ...wo.restoration]) p.end ??= now;
       if (cmd.to === "Reopened") {
         wo.restoredAt = undefined; wo.exceptionApprovedBy = undefined; wo.restoration.push({ start: now });
         if (cmd.machineStopped) wo.downtimes.push({ start: now });
@@ -284,10 +290,11 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
       if (isVoid(wo.status) || wo.status === "Closed") fail("ใบงานนี้จบแล้ว แก้ไม่ได้");
       const d = wo.downtimes[0] ?? fail("ใบนี้ยังไม่มีเวลาเครื่องหยุด");
       if (time(cmd.stoppedAt) > time(now) || (d.end && time(cmd.stoppedAt) >= time(d.end))) fail("เวลาเครื่องหยุดต้องอยู่ก่อนเวลากลับมาผลิต และไม่อยู่ในอนาคต");
-      if (wo.machineCondition === "stopped") {
+      const wrongSince = wo.restoration.findLast((r) => time(r.start) <= time(d.start));
+      if (wo.type === "BM" && wo.machineCondition === "stopped") {
         if (time(cmd.stoppedAt) > time(wo.reportedAt)) fail("เครื่องที่แจ้งว่าหยุด ต้องหยุดก่อนหรือพร้อมเวลาแจ้ง");
         wo.restoration[0].start = cmd.stoppedAt; wo.detectedAt = cmd.stoppedAt;
-      } else if (time(cmd.stoppedAt) < time(wo.reportedAt)) fail("ตอนแจ้งเครื่องยังเดินอยู่ เวลาหยุดต้องหลังเวลาแจ้ง");
+      } else if (time(cmd.stoppedAt) < time(wrongSince?.start ?? wo.reportedAt)) fail("ก่อนหน้านั้นเครื่องยังเดินอยู่ เวลาหยุดต้องไม่ก่อนเวลาแจ้งหรือเวลาเปิดใหม่");
       audit(wo.no, "แก้เวลาเครื่องหยุด", auth, { before: d.start, after: cmd.stoppedAt, reason }); d.start = cmd.stoppedAt;
       event(wo, auth, `แก้เวลาเครื่องหยุด: ${reason}`); return { db };
     }

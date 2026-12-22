@@ -2,7 +2,7 @@ import type { Asset, WoStatus, WorkOrder } from "./types";
 import { computeSla, downtimeMin, minsBetween, sumPeriods, type SlaMetric } from "./sla";
 import { isVoid } from "./workflow";
 import { repeatOf } from "./engine";
-import { addMin, plantDay } from "./time";
+import { addDays, addMin, plantDay } from "./time";
 
 const HANDS_ON: WoStatus[] = ["Diagnosing", "Repairing"];
 const avg = (ns: number[]) => (ns.length ? ns.reduce((a, b) => a + b, 0) / ns.length : null);
@@ -13,11 +13,12 @@ export function handsOnMin(wo: WorkOrder, now: string) {
 }
 
 export interface KpiFilter { days: number; line?: string; assetId?: string; priority?: string; /** Move the window back by this many days, e.g. to compare with the period before. */ skip?: number }
-export function selectForKpi(wos: WorkOrder[], assets: Asset[], f: KpiFilter, now: string) {
-  const skip = f.skip ?? 0; const from = new Date(addMin(now, -(f.days + skip) * 1440)).getTime(); const to = new Date(addMin(now, -skip * 1440)).getTime();
+function selectForKpi(wos: WorkOrder[], assets: Asset[], f: KpiFilter, now: string) {
+  // Whole days at the plant, like the API, so that every job is on exactly one day of one period.
+  const to = addDays(plantDay(now), -(f.skip ?? 0)); const from = addDays(to, 1 - f.days);
   const inScope = assets.filter((a) => (!f.line || a.line === f.line) && (!f.assetId || a.id === f.assetId));
   const ids = new Set(inScope.map((a) => a.id));
-  return { assets: inScope, rows: wos.filter((w) => w.type === "BM" && !isVoid(w.status) && ids.has(w.assetId) && (!f.priority || w.priority === f.priority) && new Date(w.reportedAt).getTime() >= from && new Date(w.reportedAt).getTime() <= to) };
+  return { assets: inScope, rows: wos.filter((w) => w.type === "BM" && !isVoid(w.status) && ids.has(w.assetId) && (!f.priority || w.priority === f.priority) && plantDay(w.reportedAt) >= from && plantDay(w.reportedAt) <= to) };
 }
 
 export function computeKpi(all: WorkOrder[], assets: Asset[], f: KpiFilter, now: string) {

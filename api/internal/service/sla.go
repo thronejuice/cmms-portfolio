@@ -28,10 +28,14 @@ func (s *Service) SendSLAAlerts(ctx context.Context) (sent int, err error) {
 	if err != nil {
 		return 0, err
 	}
+	now, err := s.store.Now(ctx)
+	if err != nil {
+		return 0, err
+	}
 	var errs []error
 	for _, w := range jobs {
-		due, _, err := dueAlerts(ctx, s.store, w)
-		if err == nil && len(due) > 0 {
+		target, err := s.store.SLATarget(ctx, w.SLAVersionID, w.Priority)
+		if err == nil && len(unsent(domain.Meters(target, w.ReportedAt, w.AcknowledgedAt, w.ArrivedAt, w.Restorations, w.Pauses, now), w.Sent)) > 0 {
 			var n int
 			n, err = s.alert(ctx, w.ID)
 			sent += n
@@ -71,23 +75,26 @@ func (s *Service) alert(ctx context.Context, id uuid.UUID) (sent int, err error)
 	return sent, nil
 }
 
-// dueAlerts lists the thresholds that running clocks have passed and nobody was told about. A new priority starts afresh.
-func dueAlerts(ctx context.Context, st *repo.Store, w repo.WorkOrder) (due []repo.SLAAlert, target repo.SLATarget, err error) {
+// dueAlerts lists the alerts that a job still has to send. A new priority starts afresh.
+func dueAlerts(ctx context.Context, st *repo.Store, w repo.WorkOrder) ([]repo.SLAAlert, repo.SLATarget, error) {
 	meters, target, err := measure(ctx, st, w)
 	if err != nil {
-		return
+		return nil, target, err
 	}
-	var reached []repo.SLAAlert
+	sent, err := st.SentAlerts(ctx, w.ID, w.Priority)
+	return unsent(meters, sent), target, err
+}
+
+// unsent lists the thresholds that running clocks have passed and nobody was told about.
+func unsent(meters []domain.Meter, sent []repo.SLAAlert) (due []repo.SLAAlert) {
 	for _, m := range meters {
 		for _, level := range m.Reached() {
-			reached = append(reached, repo.SLAAlert{Metric: m.Metric, Level: level})
+			if a := (repo.SLAAlert{Metric: m.Metric, Level: level}); !slices.Contains(sent, a) {
+				due = append(due, a)
+			}
 		}
 	}
-	if len(reached) == 0 {
-		return
-	}
-	already, err := st.SentAlerts(ctx, w.ID, w.Priority)
-	return slices.DeleteFunc(reached, func(a repo.SLAAlert) bool { return slices.Contains(already, a) }), target, err
+	return
 }
 
 func sendAlert(ctx context.Context, tx *repo.Store, w repo.WorkOrder, target repo.SLATarget, a repo.SLAAlert) (err error) {

@@ -58,6 +58,14 @@ func Breached(meters []Meter) bool {
 	return slices.ContainsFunc(meters, func(m Meter) bool { return m.State == "breached" })
 }
 
+// Minutes adds up periods, counting one that still runs up to now.
+func Minutes(list []Period, now time.Time) (total float64) {
+	for _, p := range list {
+		total += p.length(now).Minutes()
+	}
+	return
+}
+
 func (p Period) length(now time.Time) time.Duration {
 	if p.EndedAt != nil {
 		now = *p.EndedAt

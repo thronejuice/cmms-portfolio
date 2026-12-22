@@ -72,7 +72,7 @@ export const ROLE_LABEL: Record<Role, string> = {
 const ALL: Role[] = ["operator", "technician", "supervisor", "manager", "prod_supervisor", "admin", "viewer"];
 const MAINT: Role[] = ["technician", "supervisor", "manager", "admin", "viewer"];
 const MGMT: Role[] = ["supervisor", "manager", "admin", "viewer"];
-export const PAGE_ROLES: Record<string, Role[]> = {
+const PAGE_ROLES: Record<string, Role[]> = {
   "/": ALL, "/notifications": ALL, "/work-orders": ALL, "/assets": ALL,
   "/report": ALL.filter((r) => r !== "viewer"), "/requests": ["supervisor", "manager", "viewer"],
   "/pm": MAINT, "/checklists": MAINT, "/meters": MAINT, "/parts": MAINT,

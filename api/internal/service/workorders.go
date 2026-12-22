@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata" // the container image has no time zones
 	"unicode/utf8"
@@ -150,14 +151,11 @@ func (j *job) recorder() (*uuid.UUID, error) {
 
 // notOwnRepair keeps the people who did the repair from confirming it themselves.
 func (j *job) notOwnRepair() error {
-	logs, err := j.tx.WorkLogs(j, j.w.ID)
-	if err != nil {
-		return err
+	did, err := j.tx.DidRepair(j, j.w.ID, j.by.User.ID)
+	if err == nil && did {
+		err = ErrOwnRepair
 	}
-	if j.inCrew(j.by.User.ID) || slices.ContainsFunc(logs, func(l repo.WorkLog) bool { return l.UserID == j.by.User.ID }) {
-		return ErrOwnRepair
-	}
-	return nil
+	return err
 }
 
 // mover checks the caller's right to take a step of the workflow.
@@ -212,11 +210,18 @@ func (j *job) clock(at time.Time) string {
 	return at.In(location(j.w.Timezone)).Format("02/01/2006 15:04")
 }
 
+var locations sync.Map // reading a time zone again for every cell of a report is slow
+
 func location(name string) *time.Location {
-	if loc, err := time.LoadLocation(name); err == nil {
-		return loc
+	if known, ok := locations.Load(name); ok {
+		return known.(*time.Location)
 	}
-	return time.UTC
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		loc = time.UTC
+	}
+	locations.Store(name, loc)
+	return loc
 }
 
 // ---- triage and assignment
@@ -1047,13 +1052,24 @@ func (s *Service) CorrectStop(ctx context.Context, by Actor, id uuid.UUID, in St
 			return ErrNeverStopped
 		}
 		old, reportedStopped := stops[0], j.w.MachineCondition == "stopped"
+		// The machine ran well before the report, and between two failures.
+		periods, err := j.tx.Restorations(j, id)
+		if err != nil {
+			return err
+		}
+		wrongSince := j.w.ReportedAt
+		for _, p := range periods {
+			if !p.StartedAt.After(old.StartedAt) {
+				wrongSince = p.StartedAt
+			}
+		}
 		switch {
 		case in.StoppedAt.After(j.now), old.EndedAt != nil && !in.StoppedAt.Before(*old.EndedAt):
 			return invalid("stopped_at: ต้องอยู่ก่อนเวลากลับมาผลิต และไม่อยู่ในอนาคต")
 		case reportedStopped && in.StoppedAt.After(j.w.ReportedAt):
 			return invalid("stopped_at: เครื่องที่แจ้งว่าหยุด ต้องหยุดก่อนหรือพร้อมเวลาแจ้ง")
-		case !reportedStopped && in.StoppedAt.Before(j.w.ReportedAt):
-			return invalid("stopped_at: ตอนแจ้งเครื่องยังเดินอยู่ เวลาหยุดต้องหลังเวลาแจ้ง")
+		case !reportedStopped && in.StoppedAt.Before(wrongSince):
+			return invalid("stopped_at: ก่อนหน้านั้นเครื่องยังเดินอยู่ เวลาหยุดต้องไม่ก่อนเวลาแจ้งหรือเวลาเปิดใหม่")
 		}
 		if err := j.tx.MoveFirstStop(j, id, in.StoppedAt, reportedStopped); err != nil {
 			return err

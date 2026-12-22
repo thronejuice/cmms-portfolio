@@ -272,6 +272,23 @@ func (s *Store) loadTargets(ctx context.Context, v *SLAVersion) error {
 	return s.db.WithContext(ctx).Raw("SELECT * FROM sla_targets WHERE version_id = ? ORDER BY priority", v.ID).Scan(&v.Targets).Error
 }
 
+// SLATarget is what a version promises for one priority.
+func (s *Store) SLATarget(ctx context.Context, version uuid.UUID, priority string) (SLATarget, error) {
+	known, ok := s.targets.Load(version)
+	if !ok {
+		v, err := s.SLAVersion(ctx, version)
+		if err != nil {
+			return SLATarget{}, err
+		}
+		targets := map[string]SLATarget{}
+		for _, t := range v.Targets {
+			targets[t.Priority] = t
+		}
+		known, _ = s.targets.LoadOrStore(version, targets)
+	}
+	return known.(map[string]SLATarget)[priority], nil
+}
+
 // CreateSLAVersion starts at from, or at once if from is nil.
 func (s *Store) CreateSLAVersion(ctx context.Context, id uuid.UUID, plantID *uuid.UUID, from *time.Time, by uuid.UUID, targets []SLATarget) (v SLAVersion, err error) {
 	db := s.db.WithContext(ctx)

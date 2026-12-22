@@ -51,8 +51,11 @@ var workflow = func() (w struct {
 	return
 }()
 
+// Steps lists what may follow a status. Assigned is not among them, because that needs a technician.
+func Steps(from Status) []Transition { return workflow.Transitions[from] }
+
 func FindTransition(from, to Status) (Transition, bool) {
-	for _, t := range workflow.Transitions[from] {
+	for _, t := range Steps(from) {
 		if t.To == to {
 			return t, true
 		}
