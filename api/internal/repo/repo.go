@@ -42,16 +42,6 @@ type Session struct {
 	ExpiresAt time.Time
 }
 
-type Line struct {
-	ID        uuid.UUID `json:"id"`
-	Code      string    `json:"code"`
-	Name      string    `json:"name"`
-	AreaID    uuid.UUID `json:"area_id"`
-	AreaCode  string    `json:"area_code"`
-	PlantID   uuid.UUID `json:"plant_id"`
-	PlantCode string    `json:"plant_code"`
-}
-
 // AuditLog is written in the same transaction as the change it describes.
 type AuditLog struct {
 	ID         int64     `gorm:"->"`
@@ -117,6 +107,8 @@ func Constraint(err error) string {
 	return ""
 }
 
+var forUpdate = clause.Locking{Strength: "UPDATE"}
+
 func found(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrNotFound
@@ -136,7 +128,7 @@ func (s *Store) UserByID(ctx context.Context, id uuid.UUID) (u User, err error) 
 
 // LockUser reads a user and holds the row until the transaction ends.
 func (s *Store) LockUser(ctx context.Context, id uuid.UUID) (u User, err error) {
-	return u, found(s.db.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&u, "id = ?", id).Error)
+	return u, found(s.db.WithContext(ctx).Clauses(forUpdate).Take(&u, "id = ?", id).Error)
 }
 
 func (s *Store) CreateUser(ctx context.Context, u *User) error {
@@ -256,14 +248,6 @@ func (s *Store) MarkSucceeded(ctx context.Context, id int64) error {
 }
 
 // ---- organization
-
-func (s *Store) Lines(ctx context.Context, scopes authz.Scopes) (lines []Line, err error) {
-	where, args := scopes.LineFilter()
-	err = s.db.WithContext(ctx).Raw(`SELECT l.id, l.code, l.name, a.id AS area_id, a.code AS area_code, p.id AS plant_id, p.code AS plant_code
-		FROM production_lines l JOIN areas a ON a.id = l.area_id JOIN plants p ON p.id = a.plant_id
-		WHERE l.is_active AND `+where+` ORDER BY p.code, a.code, l.code`, args...).Scan(&lines).Error
-	return
-}
 
 func (s *Store) PlantID(ctx context.Context, code string) (id uuid.UUID, err error) {
 	err = s.db.WithContext(ctx).Raw("SELECT id FROM plants WHERE code = ?", code).Row().Scan(&id)

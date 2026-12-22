@@ -72,17 +72,6 @@ func (s *server) changePassword(c *fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusNoContent)
 }
 
-func (s *server) lines(c *fiber.Ctx) error {
-	lines, err := s.svc.Lines(c.UserContext(), actor(c))
-	if err != nil {
-		return err
-	}
-	if lines == nil {
-		lines = []repo.Line{}
-	}
-	return c.JSON(fiber.Map{"items": lines})
-}
-
 func (s *server) listUsers(c *fiber.Ctx) error {
 	n, size, err := page(c)
 	if err != nil {
@@ -112,9 +101,9 @@ func (s *server) createUser(c *fiber.Ctx) error {
 }
 
 func (s *server) updateUser(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
+	id, err := pathID(c)
 	if err != nil {
-		return service.ErrNotFound
+		return err
 	}
 	var in service.UserPatch
 	if err := body(c, &in); err != nil {
@@ -128,9 +117,9 @@ func (s *server) updateUser(c *fiber.Ctx) error {
 }
 
 func (s *server) resetPassword(c *fiber.Ctx) error {
-	id, err := uuid.Parse(c.Params("id"))
+	id, err := pathID(c)
 	if err != nil {
-		return service.ErrNotFound
+		return err
 	}
 	temp, err := s.svc.ResetPassword(c.UserContext(), actor(c), id)
 	if err != nil {

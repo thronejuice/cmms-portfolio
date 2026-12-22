@@ -61,10 +61,6 @@ func New(store *repo.Store, sessionTTL time.Duration) *Service { return &Service
 
 func (s *Service) Ready(ctx context.Context) error { return s.store.Ping(ctx) }
 
-func (s *Service) Lines(ctx context.Context, by Actor) ([]repo.Line, error) {
-	return s.store.Lines(ctx, by.Scopes)
-}
-
 func (s *Service) AuditLogs(ctx context.Context, f repo.AuditFilter, limit, offset int) ([]repo.AuditLog, int64, error) {
 	return s.store.ListAudit(ctx, f, limit, offset)
 }
@@ -72,7 +68,7 @@ func (s *Service) AuditLogs(ctx context.Context, f repo.AuditFilter, limit, offs
 // audit records a change. by is nil when nobody is signed in, such as a failed login or a command-line task.
 func audit(ctx context.Context, tx *repo.Store, by *Actor, ip, entityType, entityID, action string, before, after any) error {
 	entry := repo.AuditLog{EntityType: entityType, EntityID: entityID, Action: action, IP: ip}
-	if by != nil {
+	if by != nil && by.User.ID != uuid.Nil {
 		entry.ActorID = &by.User.ID
 	}
 	var err error
