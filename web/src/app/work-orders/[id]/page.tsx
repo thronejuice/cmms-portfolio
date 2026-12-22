@@ -10,7 +10,7 @@ import { assetById, userName } from "@/lib/directory";
 import { HTTP } from "@/lib/mode";
 import { ESCALATION_BREACH_TO, computeSla, downtimeMin, fmtMin } from "@/lib/sla";
 import { MAIN_FLOW, ROLE_LABEL, STATUS_LABEL, UNOWNED, isVoid } from "@/lib/workflow";
-import { REPEAT_DAYS, authorityFor, repeatOf } from "@/lib/engine";
+import { REPEAT_DAYS, authorityFor, duplicatesOf, repeatOf } from "@/lib/engine";
 import { fmtDateTime } from "@/lib/time";
 
 const CONDITION = { stopped: "หยุดทำงาน", abnormal: "ทำงานแต่ผิดปกติ", degraded: "ประสิทธิภาพลดลง" };
@@ -24,7 +24,7 @@ export default function WoDetail({ params }: { params: Promise<{ id: string }> }
   const flowIdx = MAIN_FLOW.indexOf(wo.status.startsWith("Waiting") ? "Repairing" : wo.status);
   const visited = new Set(wo.events.map((e) => e.status));
   const canTriage = bm && !ended && !UNOWNED.includes(wo.status) && authorityFor(db, user!.id, now, ["supervisor"], wo);
-  const repeat = wo.repeatOfId ?? repeatOf(wo, wos)?.id; const dups = wo.duplicates ?? wos.filter((w) => w.duplicateOf === wo.id).map((w) => w.id);
+  const repeat = wo.repeatOfId ?? repeatOf(wo, wos)?.id; const dups = duplicatesOf(wo, wos);
   const link = (target: string) => <Link className="font-mono text-blue-700 underline" href={`/work-orders/${target}`}>{wo.nos?.[target] ?? target}</Link>;
   return (
     <>

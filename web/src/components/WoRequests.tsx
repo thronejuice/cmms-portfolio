@@ -1,9 +1,10 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { useApp } from "./AppProvider";
 import { Btn, Card, Field, Pick, inputCls } from "./ui";
 import { activeAssets, userName } from "@/lib/directory";
-import { authorityFor, canAskHelp, canComment, canRecord } from "@/lib/engine";
+import { authorityFor, canAskHelp, canComment, canRecord, duplicatesOf } from "@/lib/engine";
 import { isCancellable, isVoid } from "@/lib/workflow";
 import { HTTP } from "@/lib/mode";
 import { fmtDateTime, fromInput, toInput } from "@/lib/time";
@@ -19,6 +20,14 @@ function Ask({ button, label, confirm, onSend }: { button: string; label: string
     <div className="flex gap-2"><Btn disabled={!text.trim()} onClick={async () => { if (await onSend(text)) { setOpen(false); setText(""); } }}>{confirm}</Btn><Btn variant="ghost" onClick={() => setOpen(false)}>ไม่ทำ</Btn></div></div>;
 }
 
+/** Shown before a job is cancelled or rejected while other reports count on it. */
+export function DropWarning({ wo }: P) {
+  const { wos } = useApp(); const copies = duplicatesOf(wo, wos);
+  if (copies.length === 0) return null;
+  return <div role="note" className="rounded border border-red-300 bg-red-50 p-2 text-sm text-red-900"><p><b>มี {copies.length} ใบที่ปิดไปเพราะซ้ำกับใบนี้</b>: {copies.map((id) => <Link key={id} href={`/work-orders/${id}`} className="mr-2 whitespace-nowrap font-mono underline">{wo.nos?.[id] ?? id}</Link>)}</p>
+    <p>ถ้ายกเลิกหรือปฏิเสธใบนี้ จะไม่มีใครตามอาการจากใบเหล่านั้นต่อ ถ้าเครื่องยังเสีย ให้เก็บใบนี้ไว้ หรือแจ้งใบใหม่ก่อน</p></div>;
+}
+
 /** Open requests on this job, with the answer buttons for whoever may answer. */
 export function RequestBanners({ wo }: P) {
   const { user, db, now, act } = useApp(); const sup = !!authorityFor(db, user!.id, now, ["supervisor"], wo); const prod = !!authorityFor(db, user!.id, now, ["prod_supervisor"], wo);
@@ -29,6 +38,7 @@ export function RequestBanners({ wo }: P) {
     {wo.help && <div className={`${box} border-orange-300 bg-orange-50`}><p><b>{userName(wo.help.by)} {wo.help.kind === "help" ? "ขอคนช่วย" : "ขอส่งต่องาน"}</b>: {wo.help.reason}</p>{sup && <p className="text-slate-600">เลือกช่างด้านล่างแล้วบันทึก คำขอจะปิดให้เอง</p>}
       {(sup || wo.help.by === user!.id) && <Btn variant="ghost" onClick={() => act({ type: "closeHelp", id: wo.id }, "ปิดคำขอแล้ว")}>{wo.help.by === user!.id ? "ถอนคำขอ" : "ปิดคำขอโดยไม่เปลี่ยนช่าง"}</Btn>}</div>}
     {wo.cancelRequest && <div className={`${box} border-orange-300 bg-orange-50`}><p><b>ผู้แจ้งขอยกเลิกใบนี้</b>: {wo.cancelRequest.reason}</p>
+      {sup && <DropWarning wo={wo} />}
       {sup && <div className="flex flex-wrap gap-2"><Btn onClick={() => act({ type: "transition", id: wo.id, to: "Cancelled", reason: `ผู้แจ้งขอยกเลิก: ${wo.cancelRequest!.reason}` }, "ยกเลิกใบแล้ว")}>ยกเลิกใบตามคำขอ</Btn>
         <Ask button="ไม่ยกเลิก" label="เหตุผลที่ไม่ยกเลิก" confirm="แจ้งผู้ขอ" onSend={(reason) => act({ type: "declineCancel", id: wo.id, reason }, "แจ้งผู้ขอแล้ว")} /></div>}</div>}
     {wo.status === "WaitingParts" && <div className={`${box} border-amber-300 bg-amber-50`}><p><b>คาดว่าได้อะไหล่:</b> {wo.partsEta ? fmtDateTime(wo.partsEta) : "ยังไม่ระบุ"}{wo.partsEta && wo.partsEta <= now && " (ถึงเวลาแล้ว)"}</p>
