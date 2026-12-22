@@ -1,3 +1,8 @@
+{
+	# Browsers do not say which site they want when the address is an IP.
+	default_sni {$SITE_ADDRESS}
+}
+
 {$SITE_ADDRESS} {
 	encode zstd gzip
 	header Strict-Transport-Security "max-age=31536000"
