@@ -18,13 +18,15 @@ A portfolio project: a Computerized Maintenance Management System (CMMS) built a
 ## What the demo shows
 
 - **BM workflow** with role-gated transitions: report → triage → assign → acknowledge → on site → diagnose → repair → test → *production confirms Restored* → supervisor approves close. Failed tests go back to the same technician; reopen, cancel and duplicate are supported.
+- **"Your turn" list** at the top of each home page: what this person has to do now, including roles they are acting in. Other jobs are ranked by how close they are to their SLA.
 - **Urgent jobs do not wait for triage:** an on-duty technician can take a stopped-machine or safety job, and the supervisor triages afterwards.
 - **Repair records:** failure category, root cause, action, labour by technician, parts and photos. Closing is blocked until they are complete; an unknown cause on P1/P2 needs manager approval.
+- **Hand-offs:** triage and assign in one step, technician workload, requests for help or handover, messages on the job, expected parts date, production releasing the machine, reporters asking to withdraw a wrong report, and correcting the reported machine.
 - **Acting supervisors** for a time window, recorded as "on behalf of". Nobody can confirm or close their own repair.
-- **In-app notifications** for new work, SLA thresholds and hand-offs, plus an **audit log**.
+- **In-app notifications** for new work, SLA thresholds and hand-offs, plus an **audit log** with date filters and CSV export.
 - **SLA engine** (Response / Arrival / Restoration) with 50 % / 80 % / breach states, escalation targets, and a mandatory breach reason before closing. Restoration runs from machine stop until production confirms, and keeps running during *Waiting for Parts/Production*.
 - Mobile-first quick report form with QR simulation, symptom templates and a local draft (no offline submission).
-- Dashboard per role, and a KPI page (MTTR, MTBF, SLA compliance, repeat failures, Pareto) computed from the work orders, with filters and CSV export.
+- Dashboard per role, and a KPI page (MTTR, MTBF, SLA compliance, repeat failures, Pareto) computed from the work orders, with filters, comparison with the previous period, and CSV export.
 - Read-only previews of the other modules: assets with history, PM, checklists, meters, parts (low-stock alert), purchase orders, vendors, costs, files, locations, users, SLA settings.
 - User switcher in the header to walk the whole flow, and a **+15 min** button to watch the SLA clock and alerts move.
 
@@ -54,6 +56,7 @@ Data lives in one browser (`localStorage`), so a job reported on one device does
 | ![triage](docs/screenshots/04-triage.png) | ![mobile](docs/screenshots/07-mobile-report.png) |
 | KPIs from work orders | Repair record |
 | ![kpi](docs/screenshots/08-kpi.png) | ![repair](docs/screenshots/05-work-order.png) |
+| ![mobile home](docs/screenshots/09-mobile-home.png) | |
 
 ## Design notes
 

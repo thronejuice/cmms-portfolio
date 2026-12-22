@@ -48,6 +48,16 @@ export function computeSla(wo: WorkOrder, now: string): SlaMeter[] {
 }
 export const isBreached = (wo: WorkOrder, now: string) => computeSla(wo, now).some((m) => m.state === "breached");
 
+/** The running metric closest to (or furthest past) its target. */
+export function worstMeter(wo: WorkOrder, now: string): SlaMeter | undefined {
+  return computeSla(wo, now).filter((m) => !m.done).sort((a, b) => b.elapsed / b.target - a.elapsed / a.target)[0];
+}
+/** Most at risk first; jobs without an SLA go last. */
+export function sortByRisk(wos: WorkOrder[], now: string): WorkOrder[] {
+  const risk = new Map(wos.map((w) => { const m = worstMeter(w, now); return [w.id, m ? m.elapsed / m.target : -1]; }));
+  return [...wos].sort((a, b) => risk.get(b.id)! - risk.get(a.id)! || a.priority.localeCompare(b.priority));
+}
+
 export const fmtMin = (raw: number) => {
   const m = Math.round(raw);
   return m >= 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} นาที` : `${m} นาที`;

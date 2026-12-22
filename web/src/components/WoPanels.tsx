@@ -3,11 +3,13 @@ import { useState } from "react";
 import { useApp } from "./AppProvider";
 import { Btn, Card, Field, Pick, fileCls, inputCls } from "./ui";
 import { FAILURE_CATEGORIES, PARTS, REPAIR_ACTIONS, ROOT_CAUSES, SLA_BREACH_REASONS, USERS, assetById, userName } from "@/mock/data";
-import { MAX_ATTACHMENTS, UNKNOWN_CAUSE, availableMoves, canAssign, canRecord, closeBlockers, isCrew, needsManagerException, authorityFor } from "@/lib/engine";
-import { isActive, isVoid, type Transition } from "@/lib/workflow";
+import { MAX_ATTACHMENTS, UNKNOWN_CAUSE, availableMoves, canAssign, canRecord, closeBlockers, needsManagerException, authorityFor } from "@/lib/engine";
+import { UNOWNED, isActive, isVoid, type Transition } from "@/lib/workflow";
 import { fmtMin, isBreached, minsBetween } from "@/lib/sla";
 import { addMin, fmtDateTime, fromInput, toInput } from "@/lib/time";
 import { readPhoto } from "@/lib/photo";
+import { crewLoad, waitingFor } from "@/lib/todos";
+import { RequestBanners, RequestButtons } from "./WoRequests";
 import type { AttachmentKind, Priority, WorkOrder } from "@/lib/types";
 
 const TECHS = USERS.filter((u) => u.role === "technician");
@@ -16,18 +18,21 @@ type P = { wo: WorkOrder };
 export function ActionPanel({ wo }: P) {
   const { user, db, now, act, wos } = useApp();
   const [open, setOpen] = useState<Transition | null>(null); const [reason, setReason] = useState(""); const [dup, setDup] = useState(""); const [stopped, setStopped] = useState(true);
-  const [breach, setBreach] = useState(""); const [unknown, setUnknown] = useState("");
+  const [breach, setBreach] = useState(""); const [unknown, setUnknown] = useState(""); const [eta, setEta] = useState("");
   const moves = availableMoves(db, wo, user!.id, now); const close = moves.find((m) => m.to === "Closed");
   const late = wo.type === "BM" && isBreached(wo, now); const blockers = closeBlockers(wo, now, { breachReason: breach, unknownCauseReason: unknown });
   const askUnknown = wo.rootCause === UNKNOWN_CAUSE && !needsManagerException(wo);
   const canApprove = wo.status === "Restored" && needsManagerException(wo) && !wo.exceptionApprovedBy && authorityFor(db, user!.id, now, ["manager"]);
-  const start = (t: Transition) => { setReason(""); setDup(""); setStopped(true); if (t.reason || t.to === "Duplicate") setOpen(t); else run(t); };
-  const run = async (t: Transition) => { if (await act({ type: "transition", id: wo.id, to: t.to, reason, duplicateOf: dup, machineStopped: stopped, breachReason: breach, unknownCauseReason: unknown })) setOpen(null); };
+  const start = (t: Transition) => { setReason(""); setDup(""); setStopped(true); setEta(""); if (t.reason || t.to === "Duplicate") setOpen(t); else run(t); };
+  const run = async (t: Transition) => { if (await act({ type: "transition", id: wo.id, to: t.to, reason, duplicateOf: dup, machineStopped: stopped, breachReason: breach, unknownCauseReason: unknown, partsEta: t.to === "WaitingParts" && eta ? fromInput(eta) : undefined })) setOpen(null); };
   const current = open && moves.some((m) => m.to === open.to) ? open : null;
-  const assignable = canAssign(db, wo, user!.id, now);
+  const dispatch = wo.type === "BM" && UNOWNED.includes(wo.status) && !!authorityFor(db, user!.id, now, ["supervisor"]);
+  const assignable = !dispatch && canAssign(db, wo, user!.id, now); const waiting = waitingFor(wo);
 
   return (
     <Card title="การดำเนินการ">
+      <div className="mb-3 space-y-3 empty:hidden"><RequestBanners wo={wo} /></div>
+      {dispatch && <DispatchForm key={wo.status} wo={wo} />}
       {moves.length > 0 && <div className="flex flex-wrap gap-2">{moves.map((t) => (
         <Btn key={t.to} variant={t.secondary ? "ghost" : "primary"} disabled={t.to === "Closed" && blockers.length > 0} onClick={() => start(t)}>{t.label}</Btn>))}</div>}
       {current && (
@@ -35,6 +40,7 @@ export function ActionPanel({ wo }: P) {
           {current.to === "Duplicate"
             ? <Field label="ซ้ำกับใบงาน"><Pick value={dup} onChange={setDup} options={wos.filter((w) => w.id !== wo.id && w.type === "BM" && isActive(w.status)).sort((a, b) => +(b.assetId === wo.assetId) - +(a.assetId === wo.assetId)).map((w) => [w.id, `${w.no} · ${assetById(w.assetId)?.name} · ${w.title}`])} /></Field>
             : <Field label={`${current.reason} *`}><input autoFocus value={reason} onChange={(e) => setReason(e.target.value)} className={inputCls} /></Field>}
+          {current.to === "WaitingParts" && <Field label="คาดว่าจะได้อะไหล่เมื่อ" hint="ถ้ายังไม่รู้ เว้นไว้แล้วกลับมาใส่ทีหลังได้"><input type="datetime-local" min={toInput(now)} value={eta} onChange={(e) => setEta(e.target.value)} className={inputCls} /></Field>}
           {current.to === "Reopened" && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" className="size-5" checked={stopped} onChange={(e) => setStopped(e.target.checked)} />เครื่องหยุดอยู่ (เริ่มนับ downtime ใหม่)</label>}
           <div className="flex gap-2"><Btn disabled={current.to === "Duplicate" ? !dup : !reason.trim()} onClick={() => run(current)}>ยืนยัน: {current.label}</Btn><Btn variant="ghost" onClick={() => setOpen(null)}>ไม่ทำ</Btn></div>
         </div>)}
@@ -45,8 +51,9 @@ export function ActionPanel({ wo }: P) {
           {blockers.length > 0 && <div className="text-sm text-amber-900"><p className="font-medium">ก่อนปิดงานต้อง:</p><ul className="list-inside list-disc">{blockers.map((b) => <li key={b}>{b}</li>)}</ul></div>}
         </div>)}
       {canApprove && <ApproveUnknown wo={wo} />}
-      {moves.length === 0 && !assignable && !canApprove && <p className="text-sm text-slate-500">{isVoid(wo.status) || wo.status === "Closed" ? "ใบงานนี้จบแล้ว" : "คุณไม่มีขั้นตอนที่ต้องทำกับใบนี้ตอนนี้ (สลับผู้ใช้ด้านบนเพื่อดูมุมมองอื่น)"}</p>}
+      {moves.length === 0 && !assignable && !dispatch && !canApprove && <p className="text-sm text-slate-500">{isVoid(wo.status) || wo.status === "Closed" ? "ใบงานนี้จบแล้ว" : `คุณไม่มีขั้นตอนที่ต้องทำกับใบนี้ตอนนี้${waiting ? ` กำลังรอ: ${waiting}` : ""}`}</p>}
       {assignable && <AssignForm key={`${wo.lead}-${wo.members.join()}`} wo={wo} />}
+      <RequestButtons wo={wo} />
     </Card>
   );
 }
@@ -57,14 +64,35 @@ function ApproveUnknown({ wo }: P) {
     <Btn disabled={!reason.trim()} onClick={() => act({ type: "approveUnknownCause", id: wo.id, reason }, "อนุมัติแล้ว")}>อนุมัติข้อยกเว้น</Btn></div>;
 }
 
-export function AssignForm({ wo }: P) {
-  const { db, act } = useApp(); const [lead, setLead] = useState(wo.lead ?? ""); const [members, setMembers] = useState(wo.members);
-  const load = (id: string) => db.workOrders.filter((w) => isActive(w.status) && isCrew(w, id)).length;
-  return (
-    <div className="mt-3 space-y-2 border-t pt-3">
-      <Field label={wo.lead ? "เปลี่ยนช่าง" : "มอบหมายช่างหลัก"}><Pick value={lead} onChange={setLead} options={TECHS.map((u) => [u.id, `${u.name} · ${u.team} · ${db.onDuty.includes(u.id) ? "เข้ากะ" : "ออกกะ"} · งานเปิด ${load(u.id)}`])} /></Field>
+function CrewFields({ label, lead, setLead, members, setMembers }: { label: string; lead: string; setLead: (v: string) => void; members: string[]; setMembers: (v: string[]) => void }) {
+  const { db } = useApp();
+  return (<>
+      <Field label={label}><Pick value={lead} onChange={(v) => { setLead(v); setMembers(members.filter((m) => m !== v)); }} options={crewLoad(db).map(({ user: u, onDuty, jobs }) => [u.id, `${u.name} · ${u.team} · ${onDuty ? "เข้ากะ" : "ออกกะ"} · งานเปิด ${jobs.length}`])} /></Field>
       <div className="flex flex-wrap items-center gap-x-4 text-sm"><span className="text-slate-600">ช่างร่วม:</span>{TECHS.filter((u) => u.id !== lead).map((u) => (
         <label key={u.id} className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5" checked={members.includes(u.id)} onChange={(e) => setMembers(e.target.checked ? [...members, u.id] : members.filter((m) => m !== u.id))} />{u.name}</label>))}</div>
+    </>);
+}
+
+/** Triage and assignment in one form, for a job nobody has taken yet. */
+function DispatchForm({ wo }: P) {
+  const { act } = useApp(); const [p, setP] = useState<string>(wo.priority); const [impact, setImpact] = useState(wo.impactNote ?? ""); const [qty, setQty] = useState(wo.affectedQty?.toString() ?? "");
+  const [lead, setLead] = useState(wo.lead ?? ""); const [members, setMembers] = useState(wo.members);
+  return (
+    <div className="mb-3 space-y-3 rounded-lg border border-blue-200 bg-blue-50 p-3">
+      <div className="grid gap-3 sm:grid-cols-3"><Field label="Priority"><Pick value={p} onChange={setP} empty={null} options={["P1", "P2", "P3", "P4"]} /></Field>
+        <Field label="ผลกระทบการผลิต"><input value={impact} onChange={(e) => setImpact(e.target.value)} className={inputCls} /></Field>
+        <Field label="จำนวนที่กระทบ (ชิ้น)"><input type="number" min={0} value={qty} onChange={(e) => setQty(e.target.value)} className={inputCls} /></Field></div>
+      <CrewFields label="มอบหมายช่างหลัก" lead={lead} setLead={setLead} members={members} setMembers={setMembers} />
+      <Btn disabled={!lead} onClick={() => act({ type: "dispatch", id: wo.id, priority: p as Priority, impactNote: impact, affectedQty: qty === "" ? undefined : Math.max(0, Number(qty)), lead, members }, "คัดกรองและมอบหมายแล้ว")}>คัดกรองและมอบหมาย</Btn>
+    </div>
+  );
+}
+
+function AssignForm({ wo }: P) {
+  const { act } = useApp(); const [lead, setLead] = useState(wo.lead ?? ""); const [members, setMembers] = useState(wo.members);
+  return (
+    <div className="mt-3 space-y-2 border-t pt-3">
+      <CrewFields label={wo.lead ? "เปลี่ยนช่าง" : "มอบหมายช่างหลัก"} lead={lead} setLead={setLead} members={members} setMembers={setMembers} />
       <Btn disabled={!lead} onClick={() => act({ type: "assign", id: wo.id, lead, members }, "มอบหมายแล้ว")}>{wo.lead ? "บันทึกช่าง" : "มอบหมายช่าง"}</Btn>
     </div>
   );
@@ -143,7 +171,7 @@ function Parts({ wo, edit }: P & { edit: boolean }) {
 
 const KIND: Record<AttachmentKind, string> = { before: "ก่อนซ่อม", after: "หลังซ่อม", other: "อื่น ๆ" };
 export function PhotoPanel({ wo }: P) {
-  const { user, db, now, act, showError } = useApp(); const [kind, setKind] = useState<AttachmentKind>("after");
+  const { user, db, now, act, showError } = useApp(); const [kind, setKind] = useState<AttachmentKind>(wo.reporter === user!.id ? "before" : "after");
   const edit = (canRecord(db, wo, user!.id, now) || (wo.reporter === user!.id && isActive(wo.status))) && wo.attachments.length < MAX_ATTACHMENTS;
   const add = async (files: FileList | null) => {
     for (const f of files ?? []) { try { if (!(await act({ type: "photo", id: wo.id, kind, ...(await readPhoto(f)) }, "แนบรูปแล้ว"))) return; } catch (e) { return showError(e); } }

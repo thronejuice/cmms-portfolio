@@ -1,10 +1,10 @@
 import type {
   Acting, AttachmentKind, Db, MachineCondition, Notification, Priority, Role, WoStatus, WorkOrder,
 } from "./types";
-import { PARTS, USERS, userName } from "@/mock/data";
-import { STATUS_LABEL, TRANSITIONS, UNOWNED, isActive, isVoid, type Transition } from "./workflow";
+import { PARTS, USERS, assetById, userName } from "@/mock/data";
+import { STATUS_LABEL, TRANSITIONS, UNOWNED, isActive, isCancellable, isVoid, type Transition } from "./workflow";
 import { computeSla, isBreached } from "./sla";
-import { plantDay } from "./time";
+import { fmtDateTime, plantDay } from "./time";
 
 /**
  * All business rules, as pure functions over a Db value (no browser, no React).
@@ -20,8 +20,10 @@ const time = (iso: string) => new Date(iso).getTime();
 
 export type Command =
   | { type: "report"; assetId: string; symptom: string; machineCondition: MachineCondition; safetyRisk: boolean; happenedAt: string; impactNote?: string; affectedQty?: number; previousId?: string; photos?: { name: string; dataUrl: string }[] }
-  | { type: "transition"; id: string; to: WoStatus; reason?: string; duplicateOf?: string; breachReason?: string; unknownCauseReason?: string; machineStopped?: boolean }
+  | { type: "transition"; id: string; to: WoStatus; reason?: string; duplicateOf?: string; breachReason?: string; unknownCauseReason?: string; machineStopped?: boolean; partsEta?: string }
   | { type: "assign"; id: string; lead: string; members: string[] }
+  /** Triage and assignment in one step, for a job nobody has taken yet. */
+  | { type: "dispatch"; id: string; priority: Priority; impactNote?: string; affectedQty?: number; lead: string; members: string[] }
   | { type: "triage"; id: string; priority: Priority; impactNote?: string; affectedQty?: number }
   | { type: "classify"; id: string; failureCategory?: string; rootCause?: string; repairAction?: string; diagnosis?: string }
   | { type: "workLog"; id: string; user: string; activity: string; start: string; end: string }
@@ -30,6 +32,14 @@ export type Command =
   | { type: "machineStopped"; id: string }
   | { type: "editStop"; id: string; stoppedAt: string; reason: string }
   | { type: "approveUnknownCause"; id: string; reason: string }
+  | { type: "comment"; id: string; text: string }
+  | { type: "requestHelp"; id: string; kind: "help" | "handover"; reason: string }
+  | { type: "closeHelp"; id: string }
+  | { type: "partsEta"; id: string; eta: string }
+  | { type: "productionReady"; id: string }
+  | { type: "requestCancel"; id: string; reason: string }
+  | { type: "declineCancel"; id: string; reason: string }
+  | { type: "correctAsset"; id: string; assetId: string; reason: string }
   | { type: "duty"; on: boolean }
   | { type: "delegate"; principal: string; deputy: string; from: string; to: string }
   | { type: "cancelDelegation"; id: string }
@@ -50,7 +60,7 @@ const holders = (db: Db, role: Role, now: string) => USERS.filter((u) => authori
 
 export const isCrew = (wo: WorkOrder, userId: string) => wo.lead === userId || wo.members.includes(userId);
 /** Anyone who worked on the repair may not confirm the machine or close the job. */
-const didRepair = (wo: WorkOrder, userId: string) => isCrew(wo, userId) || wo.workLogs.some((l) => l.user === userId);
+export const didRepair = (wo: WorkOrder, userId: string) => isCrew(wo, userId) || wo.workLogs.some((l) => l.user === userId);
 export const isUrgent = (wo: WorkOrder) => wo.type === "BM" && (wo.safetyRisk || wo.downtimes.some((d) => !d.end));
 
 function authorityToMove(db: Db, wo: WorkOrder, t: Transition, userId: string, now: string): Authority | undefined {
@@ -68,6 +78,10 @@ export const canAssign = (db: Db, wo: WorkOrder, userId: string, now: string) =>
 /** Crew and maintenance supervisor may record repair data until the job is closed. */
 export const canRecord = (db: Db, wo: WorkOrder, userId: string, now: string) =>
   !isVoid(wo.status) && wo.status !== "Closed" && !UNOWNED.includes(wo.status) && (isCrew(wo, userId) || !!authorityFor(db, userId, now, ["supervisor"]));
+
+/** Until the job ends, everyone except read-only users may write in its thread. */
+export const canComment = (wo: WorkOrder, userId: string) => !isVoid(wo.status) && wo.status !== "Closed" && USERS.some((u) => u.id === userId && u.role !== "viewer");
+export const canAskHelp = (wo: WorkOrder, userId: string) => isActive(wo.status) && !UNOWNED.includes(wo.status) && isCrew(wo, userId) && !wo.help;
 
 /** What still blocks closing. `breachReason`/`unknownCauseReason` are what the supervisor is about to submit. */
 export function closeBlockers(wo: WorkOrder, now: string, input: { breachReason?: string; unknownCauseReason?: string } = {}): string[] {
@@ -123,7 +137,7 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
         id: no, no, type: "BM", assetId: cmd.assetId, title: symptom, symptom, priority: cmd.safetyRisk ? "P1" : "P3", status: "Submitted", reporter: actor, members: [],
         reportedAt: now, detectedAt: cmd.happenedAt, downtimes: stopped ? [{ start: cmd.happenedAt }] : [], restoration: [{ start: stopped ? cmd.happenedAt : now }],
         machineCondition: cmd.machineCondition, safetyRisk: cmd.safetyRisk, impactNote: cmd.impactNote?.trim() || undefined, affectedQty: cmd.affectedQty, previousId: cmd.previousId,
-        events: [], parts: [], workLogs: [], attachments: (cmd.photos ?? []).map((p) => ({ id: nid("f"), name: p.name, kind: "before", dataUrl: p.dataUrl, by: actor, at: now })),
+        events: [], comments: [], parts: [], workLogs: [], attachments: (cmd.photos ?? []).map((p) => ({ id: nid("f"), name: p.name, kind: "before", dataUrl: p.dataUrl, by: actor, at: now })),
       };
       event(w); db.workOrders.unshift(w); audit(no, "แจ้งซ่อม");
       send(holders(db, "supervisor", now), w, "แจ้งซ่อมใหม่ รอคัดกรอง", isUrgent(w) ? "critical" : "info");
@@ -140,6 +154,11 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
         const target = db.workOrders.find((w) => w.id === cmd.duplicateOf && w.id !== wo.id && w.type === "BM" && !isVoid(w.status)) ?? fail("เลือกใบงานหลักที่ซ้ำก่อน");
         wo.duplicateOf = target.id; note = `ซ้ำกับ ${target.no}`;
       }
+      if (cmd.to === "WaitingParts" && cmd.partsEta) {
+        if (time(cmd.partsEta) <= time(now)) fail("เวลาที่คาดว่าจะได้อะไหล่ต้องอยู่ในอนาคต");
+        note += ` · คาดว่าได้ ${fmtDateTime(cmd.partsEta)}`;
+      }
+      wo.partsEta = cmd.to === "WaitingParts" ? cmd.partsEta : undefined; wo.productionReadyAt = undefined;
       if (cmd.to === "Closed") {
         const blockers = closeBlockers(wo, now, cmd);
         if (blockers.length) fail(`ยังปิดงานไม่ได้: ${blockers.join(" · ")}`);
@@ -158,6 +177,11 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
         if (cmd.machineStopped) wo.downtimes.push({ start: now });
       }
       wo.status = cmd.to; event(wo, auth, note);
+      if (!isActive(cmd.to) || cmd.to === "Testing") wo.help = undefined;
+      if (wo.cancelRequest && !isCancellable(cmd.to)) {
+        if (!isVoid(cmd.to)) send([wo.cancelRequest.by], wo, "ยกเลิกใบไม่ได้แล้ว เพราะช่างเริ่มซ่อม", "warning");
+        wo.cancelRequest = undefined;
+      }
       audit(wo.no, "เปลี่ยนสถานะ", auth, { before: STATUS_LABEL[before], after: STATUS_LABEL[cmd.to], reason: note });
       announce(cmd.to, before); return { db };
     }
@@ -167,13 +191,24 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
       if (!canAssign(db, wo, actor, now)) fail("เริ่มคัดกรองก่อน จึงจะมอบหมายได้");
       const tech = (id: string) => USERS.some((u) => u.id === id && u.role === "technician");
       if (!tech(cmd.lead)) fail("เลือกช่างหลักก่อน");
-      const old = [wo.lead, ...wo.members].filter(Boolean).map(userName).join(", ") || "—";
+      const oldLead = wo.lead; const oldCrew = [wo.lead, ...wo.members].filter((x): x is string => !!x); const old = oldCrew.map(userName).join(", ") || "—";
       wo.lead = cmd.lead; wo.members = [...new Set(cmd.members)].filter((m) => m !== cmd.lead && tech(m));
       const crew = [wo.lead, ...wo.members].map(userName).join(", ");
       if (UNOWNED.includes(wo.status)) wo.status = "Assigned";
       wo.triagedAt ??= now; event(wo, auth, `มอบหมาย ${crew}`); audit(wo.no, "มอบหมายช่าง", auth, { before: old, after: crew });
-      send([wo.lead, ...wo.members], wo, "คุณได้รับมอบหมายงาน", wo.priority === "P1" || wo.priority === "P2" ? "critical" : "info");
+      wo.help = undefined; const newCrew = [wo.lead, ...wo.members];
+      send(oldCrew.filter((u) => !newCrew.includes(u)), wo, `งานนี้ส่งต่อให้ ${userName(wo.lead)} แล้ว คุณไม่ต้องทำต่อ`);
+      send(newCrew.filter((u) => !oldCrew.includes(u) || (u === wo.lead && u !== oldLead)), wo, "คุณได้รับมอบหมายงาน", wo.priority === "P1" || wo.priority === "P2" ? "critical" : "info");
       return { db };
+    }
+
+    case "dispatch": {
+      if (!UNOWNED.includes(wo.status)) fail("งานนี้มีช่างรับแล้ว");
+      // Each step checks its own rules; nothing is saved unless all of them pass.
+      const { id, priority, impactNote, affectedQty, lead, members } = cmd; let next = db;
+      if (wo.status === "Submitted") next = execute(next, { type: "transition", id, to: "UnderTriage" }, actor, now).db;
+      next = execute(next, { type: "triage", id, priority, impactNote, affectedQty }, actor, now).db;
+      return execute(next, { type: "assign", id, lead, members }, actor, now);
     }
 
     case "triage": {
@@ -259,6 +294,62 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
       audit(wo.no, "อนุมัติข้อยกเว้นสาเหตุราก", auth, { reason }); send(holders(db, "supervisor", now), wo, "ข้อยกเว้นอนุมัติแล้ว ปิดงานได้"); return { db };
     }
 
+    case "comment": {
+      if (!canComment(wo, actor)) fail("เขียนข้อความในใบนี้ไม่ได้"); const text = need(cmd.text, "พิมพ์ข้อความก่อน");
+      const before = wo.comments.map((c) => c.by); wo.comments.push({ id: nid("c"), by: actor, at: now, text });
+      send([wo.reporter, wo.lead, ...wo.members, ...before, ...holders(db, "supervisor", now)], wo, `${userName(actor)}: ${text.length > 60 ? `${text.slice(0, 60)}…` : text}`);
+      return { db };
+    }
+
+    case "requestHelp": {
+      if (!canAskHelp(wo, actor)) fail("ขอได้เฉพาะช่างในใบงานนี้ และยังไม่มีคำขอค้าง"); const reason = need(cmd.reason, "ระบุว่าต้องการอะไร");
+      const label = cmd.kind === "help" ? "ขอคนช่วย" : "ขอส่งต่องาน";
+      wo.help = { by: actor, at: now, kind: cmd.kind, reason }; event(wo, undefined, `${label}: ${reason}`); audit(wo.no, label, undefined, { reason });
+      send(holders(db, "supervisor", now), wo, `${userName(actor)} ${label}`, "warning"); return { db };
+    }
+
+    case "closeHelp": {
+      const h = wo.help ?? fail("ไม่มีคำขอค้าง"); const auth = h.by === actor ? undefined : allow(["supervisor"], "ปิดคำขอได้เฉพาะผู้ขอหรือหัวหน้าบำรุง");
+      wo.help = undefined; event(wo, auth, "ปิดคำขอของช่าง"); audit(wo.no, "ปิดคำขอของช่าง", auth); send([h.by], wo, "หัวหน้าปิดคำขอของคุณ ทำงานเดิมต่อ"); return { db };
+    }
+
+    case "partsEta": {
+      const auth = recorder(); if (wo.status !== "WaitingParts") fail("ระบุได้เฉพาะตอนรออะไหล่");
+      if (!cmd.eta || time(cmd.eta) <= time(now)) fail("เวลาที่คาดว่าจะได้อะไหล่ต้องอยู่ในอนาคต");
+      audit(wo.no, "แก้เวลาที่คาดว่าได้อะไหล่", auth, { before: wo.partsEta, after: cmd.eta }); wo.partsEta = cmd.eta;
+      event(wo, auth, `คาดว่าได้อะไหล่ ${fmtDateTime(cmd.eta)}`); send([wo.lead, ...holders(db, "supervisor", now)], wo, `คาดว่าได้อะไหล่ ${fmtDateTime(cmd.eta)}`); return { db };
+    }
+
+    case "productionReady": {
+      const auth = allow(["prod_supervisor"], "เฉพาะหัวหน้าฝ่ายผลิต");
+      if (wo.status !== "WaitingProduction" || wo.productionReadyAt) fail("ใบนี้ไม่ได้รอฝ่ายผลิต");
+      // The status stays until the technician is back, so waiting is not counted as hands-on repair time.
+      wo.productionReadyAt = now; event(wo, auth, "ฝ่ายผลิตพร้อมแล้ว"); audit(wo.no, "ฝ่ายผลิตพร้อมแล้ว", auth);
+      send([wo.lead, ...wo.members], wo, "ฝ่ายผลิตพร้อมแล้ว ซ่อมต่อได้", "warning"); return { db };
+    }
+
+    case "requestCancel": {
+      if (wo.reporter !== actor) fail("ขอยกเลิกได้เฉพาะผู้แจ้ง"); if (!isCancellable(wo.status)) fail("ช่างเริ่มซ่อมแล้ว ขอยกเลิกไม่ได้");
+      if (wo.cancelRequest) fail("ส่งคำขอยกเลิกไว้แล้ว"); const reason = need(cmd.reason, "ระบุเหตุผลที่ขอยกเลิก");
+      wo.cancelRequest = { by: actor, at: now, reason }; event(wo, undefined, `ผู้แจ้งขอยกเลิก: ${reason}`); audit(wo.no, "ขอยกเลิกใบ", undefined, { reason });
+      send([...holders(db, "supervisor", now), wo.lead], wo, "ผู้แจ้งขอยกเลิกใบ", "warning"); return { db };
+    }
+
+    case "declineCancel": {
+      const auth = allow(["supervisor"], "ตอบคำขอได้เฉพาะหัวหน้าบำรุง"); const req = wo.cancelRequest ?? fail("ไม่มีคำขอยกเลิก"); const reason = need(cmd.reason, "ระบุเหตุผลที่ไม่ยกเลิก");
+      wo.cancelRequest = undefined; event(wo, auth, `ไม่ยกเลิกใบ: ${reason}`); audit(wo.no, "ไม่อนุมัติการยกเลิก", auth, { reason });
+      send([req.by, wo.lead], wo, `ไม่ยกเลิกใบ: ${reason}`); return { db };
+    }
+
+    case "correctAsset": {
+      const auth = allow(["supervisor"], "แก้เครื่องได้เฉพาะหัวหน้าบำรุง"); const reason = need(cmd.reason, "ระบุเหตุผลที่แก้เครื่อง");
+      if (isVoid(wo.status) || wo.status === "Closed") fail("ใบงานนี้จบแล้ว แก้ไม่ได้");
+      const next = assetById(cmd.assetId) ?? fail("เลือกเครื่องก่อน"); if (next.id === wo.assetId) fail("เป็นเครื่องเดิมอยู่แล้ว");
+      const label = (id: string) => { const a = assetById(id); return a ? `${a.code} ${a.name}` : id; };
+      audit(wo.no, "แก้เครื่องที่แจ้งผิด", auth, { before: label(wo.assetId), after: label(next.id), reason }); event(wo, auth, `แก้เครื่อง ${label(wo.assetId)} → ${label(next.id)}: ${reason}`);
+      wo.assetId = next.id; send([wo.reporter, wo.lead, ...wo.members], wo, `แก้เครื่องเป็น ${next.name}`, "warning"); return { db };
+    }
+
     case "duty": {
       allow(["technician"], "เฉพาะช่างเข้ากะได้");
       db.onDuty = db.onDuty.filter((u) => u !== actor); if (cmd.on) db.onDuty.push(actor);
@@ -290,12 +381,14 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
   function announce(to: WoStatus, before: WoStatus) {
     const crew = [wo.lead, ...wo.members]; const sup = holders(db, "supervisor", now); const prod = holders(db, "prod_supervisor", now);
     if (to === "Acknowledged" && UNOWNED.includes(before)) send(sup, wo, `${userName(actor)} รับงานเอง รอคัดกรองย้อนหลัง`);
-    if (to === "WaitingParts") send(sup, wo, "งานรออะไหล่", "warning");
+    if (to === "WaitingParts") send(sup, wo, wo.partsEta ? `งานรออะไหล่ คาดว่าได้ ${fmtDateTime(wo.partsEta)}` : "งานรออะไหล่", "warning");
     if (to === "WaitingProduction") send(prod, wo, "ช่างรอฝ่ายผลิต", "warning");
     if (to === "Testing") send(prod, wo, "ซ่อมเสร็จ รอยืนยันเครื่อง", "warning");
     if (to === "Repairing" && before === "Testing") send(crew, wo, "ทดสอบไม่ผ่าน ซ่อมต่อ", "critical");
     if (to === "Restored") { send(sup, wo, "เครื่องกลับมาผลิตได้ รอปิดงาน"); if (needsManagerException(wo)) send(holders(db, "manager", now), wo, "ไม่ทราบสาเหตุราก รออนุมัติข้อยกเว้น", "warning"); }
     if (to === "Reopened") send([...sup, ...crew, ...(isUrgent(wo) ? db.onDuty : [])], wo, "เครื่องเสียอีก งานถูกเปิดใหม่", "critical");
+    const forReporter: Partial<Record<WoStatus, string>> = { Acknowledged: `${userName(wo.lead)} รับงานของคุณแล้ว`, OnSite: "ช่างถึงหน้างานแล้ว", Restored: "เครื่องกลับมาผลิตได้แล้ว" };
+    if (forReporter[to]) send([wo.reporter], wo, forReporter[to]);
     if (isVoid(to) || to === "Closed") send([wo.reporter], wo, `ใบแจ้งของคุณ: ${STATUS_LABEL[to]}`);
   }
 }

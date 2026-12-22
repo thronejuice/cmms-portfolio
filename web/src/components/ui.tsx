@@ -28,9 +28,9 @@ export const StatusBadge = ({ s }: { s: WoStatus }) => {
   return <span className={clsx("whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium", tone)}>{STATUS_LABEL[s]}</span>;
 };
 export const SLA_TEXT: Record<SlaState, string> = { ok: "ปกติ", warning: "ใกล้ครบ (50%)", escalated: "เสี่ยงเกิน (80%)", breached: "เกิน SLA", met: "ทัน SLA" };
-export const Stat = ({ label, value, sub, tone }: { label: string; value: React.ReactNode; sub?: string; tone?: "red" | "green" | "amber" }) => (
+export const Stat = ({ label, value, sub, tone }: { label: string; value: React.ReactNode; sub?: React.ReactNode; tone?: "red" | "green" | "amber" }) => (
   <Card><p className="text-xs text-slate-500">{label}</p>
-    <p className={clsx("mt-1 text-3xl font-bold", tone === "red" && "text-red-600", tone === "green" && "text-green-700", tone === "amber" && "text-amber-600", !tone && "text-slate-900")}>{value}</p>
+    <p className={clsx("mt-1 text-2xl font-bold", tone === "red" && "text-red-600", tone === "green" && "text-green-700", tone === "amber" && "text-amber-600", !tone && "text-slate-900")}>{value}</p>
     {sub && <p className="mt-1 text-xs text-slate-500">{sub}</p>}</Card>
 );
 export function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
