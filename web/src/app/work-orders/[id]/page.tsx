@@ -1,5 +1,5 @@
 "use client";
-import { use, useEffect } from "react";
+import { use } from "react";
 import Link from "next/link";
 import clsx from "clsx";
 import { useApp } from "@/components/AppProvider";
@@ -16,8 +16,7 @@ import { fmtDateTime } from "@/lib/time";
 const CONDITION = { stopped: "หยุดทำงาน", abnormal: "ทำงานแต่ผิดปกติ", degraded: "ประสิทธิภาพลดลง" };
 
 export default function WoDetail({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params); const { user, db, wos, now, may, openJob } = useApp();
-  useEffect(() => { openJob(id); return () => openJob(); }, [id, openJob]);
+  const { id } = use(params); const { user, db, wos, now, may } = useApp();
   const wo = wos.find((w) => w.id === id);
   if (HTTP && (wo ? wo.partial : db.opened !== id)) return <p className="text-slate-500">กำลังโหลด…</p>;
   if (!wo) return <p>ไม่พบใบสั่งงาน <Link className="text-blue-700" href="/work-orders">กลับ</Link></p>;
