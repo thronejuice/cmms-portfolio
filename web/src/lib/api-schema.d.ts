@@ -418,7 +418,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Starts triage, or ends the report as rejected, cancelled or duplicate. The later steps of a repair are not available yet. */
+        /** @description Takes one step of the workflow. Only an assignment moves a job to Assigned. Taking an urgent job is a step to Acknowledged by a technician on duty. Closing answers 409 close_blocked with what is still missing. */
         post: operations["changeStatus"];
         delete?: never;
         options?: never;
@@ -454,6 +454,261 @@ export interface paths {
         put?: never;
         /** @description The supervisor keeps the job open. Cancelling it accepts the request instead. */
         post: operations["declineCancel"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/assignments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sets the lead technician and helpers. Also used to hand a job over. A new job must be in triage first. */
+        post: operations["assignWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Triage and assignment in one step, or not at all, for a job nobody has taken. */
+        post: operations["dispatchWorkOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/request-help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description The crew asks the supervisor for help or to hand the job over. They stay responsible until the crew changes. */
+        post: operations["requestHelp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/close-help": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Ends the request without changing the crew: withdrawn by the one who asked or declined by the supervisor. */
+        post: operations["closeHelp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/classification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Replaces the findings. What is left out is cleared. */
+        put: operations["classifyWorkOrder"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/work-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Records the time one technician worked. */
+        post: operations["addWorkLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/parts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Sets the total of one part used on the job, so retrying is safe. Zero removes it. */
+        put: operations["setPart"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Adds a message for the people on the job. */
+        post: operations["addComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/machine-stopped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Starts the downtime of a machine that was still running when reported. */
+        post: operations["machineStopped"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/correct-stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Corrects when the machine first stopped. The SLA clock moves with it if the report said the machine was down. */
+        post: operations["correctStop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/correct-asset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Moves the report to the right machine. The SLA agreed when it was opened stays. */
+        post: operations["correctAsset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/parts-eta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Says when the parts are expected, while the job waits for them. */
+        put: operations["setPartsEta"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/production-ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Production tells the crew they can go on. The status changes when the crew is back. */
+        post: operations["productionReady"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/approve-unknown-cause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A manager lets a P1 or P2 job close without a known root cause. */
+        post: operations["approveUnknownCause"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/work-orders/{id}/technicians": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description For the supervisor. Technicians who can be assigned, those on duty with the least work first. */
+        get: operations["listTechnicians"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -537,6 +792,56 @@ export interface paths {
         /** @description A technician starts or ends a shift. Urgent jobs are announced to technicians on duty. */
         put: operations["setDuty"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Who stands in for whom. People see their own and administrators see all. */
+        get: operations["listActings"];
+        put?: never;
+        /** @description A supervisor or manager names a deputy for a while, or an administrator does it for them. A deputy cannot pass the role on. */
+        post: operations["createActing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actings/deputies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listDeputies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/actings/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelActing"];
         delete?: never;
         options?: never;
         head?: never;
@@ -645,6 +950,16 @@ export interface components {
             scopes: components["schemas"]["Scope"][];
             /** @description A technician whose shift is running */
             on_duty: boolean;
+            /** @description Roles held right now for somebody who is away. They count only for jobs on that person's lines. */
+            actings: {
+                /** Format: uuid */
+                principal_id: string;
+                principal_name: string;
+                roles: components["schemas"]["Role"][];
+                scopes: components["schemas"]["Scope"][];
+                /** Format: date-time */
+                ends_at: string;
+            }[];
             csrf_token: string;
         };
         User: {
@@ -702,6 +1017,11 @@ export interface components {
             /** Format: uuid */
             plant_id: string;
             plant_code: string;
+            /**
+             * @description From its open jobs
+             * @enum {string}
+             */
+            status: "stopped" | "maintenance" | "running";
         };
         AssetInput: {
             /** Format: uuid */
@@ -726,6 +1046,8 @@ export interface components {
             name: string;
             sort_order: number;
             is_active: boolean;
+            /** @description The root cause that says nobody knows. Closing with it needs a reason or approval */
+            is_unknown: boolean;
         };
         SlaTarget: {
             /** @enum {string} */
@@ -788,15 +1110,31 @@ export interface components {
             affected_qty?: number | null;
         };
         StatusChange: {
-            /** @enum {string} */
-            to: "UnderTriage" | "Rejected" | "Cancelled" | "Duplicate";
-            /** @description Required for Rejected and Cancelled */
+            to: components["schemas"]["WorkOrderStatus"];
+            /** @description Required for Rejected, Cancelled, WaitingParts, WaitingProduction, Reopened and a failed test */
             reason?: string;
             /**
              * Format: uuid
              * @description Required for Duplicate
              */
             duplicate_of_id?: string | null;
+            /**
+             * Format: date-time
+             * @description For WaitingParts
+             */
+            parts_eta?: string | null;
+            /**
+             * @description For Reopened
+             * @default false
+             */
+            machine_stopped: boolean;
+            /**
+             * Format: uuid
+             * @description For Closed when an SLA target was missed
+             */
+            breach_reason_id?: string | null;
+            /** @description For Closed when the root cause of a P3 or P4 job is unknown */
+            unknown_cause_reason?: string;
         };
         WorkOrder: {
             /** Format: uuid */
@@ -835,6 +1173,33 @@ export interface components {
             line_code: string;
             /** Format: uuid */
             duplicate_of_id: string | null;
+            /** Format: uuid */
+            lead_id: string | null;
+            lead_name: string | null;
+            /** Format: date-time */
+            acknowledged_at: string | null;
+            /** Format: date-time */
+            arrived_at: string | null;
+            /** Format: date-time */
+            restored_at: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** Format: date-time */
+            parts_eta: string | null;
+            /** Format: date-time */
+            production_ready_at: string | null;
+            /** Format: uuid */
+            failure_category_id: string | null;
+            /** Format: uuid */
+            root_cause_id: string | null;
+            /** Format: uuid */
+            repair_action_id: string | null;
+            diagnosis: string | null;
+            /** Format: uuid */
+            breach_reason_id: string | null;
+            unknown_cause_reason: string | null;
+            /** Format: uuid */
+            exception_approved_by: string | null;
             duplicate_of_no: string | null;
             /** Format: uuid */
             previous_id: string | null;
@@ -842,15 +1207,23 @@ export interface components {
         };
         WorkOrderDetail: components["schemas"]["WorkOrder"] & {
             sla_target: components["schemas"]["SlaTarget"];
+            sla: components["schemas"]["SlaMeter"][];
+            crew: components["schemas"]["CrewMember"][];
+            downtimes: components["schemas"]["Period"][];
+            work_logs: components["schemas"]["WorkLog"][];
+            parts: components["schemas"]["Part"][];
+            comments: components["schemas"]["Comment"][];
             events: components["schemas"]["WorkOrderEvent"][];
             attachments: components["schemas"]["Attachment"][];
             cancel_request: components["schemas"]["WorkOrderRequest"] | null;
+            help_request: components["schemas"]["WorkOrderRequest"] | null;
         };
         WorkOrderEvent: {
             /** Format: date-time */
             at: string;
             status: components["schemas"]["WorkOrderStatus"];
             actor_name: string;
+            on_behalf_of_name: string | null;
             note: string | null;
         };
         WorkOrderRequest: {
@@ -891,6 +1264,161 @@ export interface components {
             /** Format: date-time */
             read_at: string | null;
         };
+        Assignment: {
+            /** Format: uuid */
+            lead_id: string;
+            member_ids?: string[];
+        };
+        Dispatch: {
+            priority: components["schemas"]["Priority"];
+            impact_note?: string | null;
+            affected_qty?: number | null;
+            /** Format: uuid */
+            lead_id: string;
+            member_ids?: string[];
+        };
+        HelpInput: {
+            /** @enum {string} */
+            kind: "help" | "handover";
+            reason: string;
+        };
+        Classification: {
+            /** Format: uuid */
+            failure_category_id?: string | null;
+            /** Format: uuid */
+            root_cause_id?: string | null;
+            /** Format: uuid */
+            repair_action_id?: string | null;
+            diagnosis?: string | null;
+        };
+        WorkLogInput: {
+            /**
+             * Format: uuid
+             * @description The caller if left out
+             */
+            user_id?: string | null;
+            activity: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string;
+        };
+        PartInput: {
+            code: string;
+            name?: string;
+            unit?: string;
+            qty: number;
+        };
+        CommentInput: {
+            text: string;
+        };
+        StopCorrection: {
+            /** Format: date-time */
+            stopped_at: string;
+            reason: string;
+        };
+        AssetCorrection: {
+            /** Format: uuid */
+            asset_id: string;
+            reason: string;
+        };
+        PartsEtaInput: {
+            /** Format: date-time */
+            parts_eta: string;
+        };
+        Technician: {
+            /** Format: uuid */
+            user_id: string;
+            employee_code: string;
+            name: string;
+            on_duty: boolean;
+            open_jobs: number;
+        };
+        Person: {
+            /** Format: uuid */
+            user_id: string;
+            employee_code: string;
+            name: string;
+        };
+        Acting: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            principal_id: string;
+            principal_name: string;
+            /** Format: uuid */
+            deputy_id: string;
+            deputy_name: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+            /** Format: date-time */
+            cancelled_at: string | null;
+        };
+        ActingInput: {
+            /**
+             * Format: uuid
+             * @description The caller if left out
+             */
+            principal_id?: string | null;
+            /** Format: uuid */
+            deputy_id: string;
+            /** Format: date-time */
+            starts_at: string;
+            /** Format: date-time */
+            ends_at: string;
+        };
+        SlaMeter: {
+            /** @enum {string} */
+            metric: "response" | "arrival" | "restoration";
+            target_minutes: number;
+            elapsed_minutes: number;
+            /** @enum {string} */
+            state: "ok" | "warning" | "escalated" | "breached" | "met";
+            done: boolean;
+        };
+        CrewMember: {
+            /** Format: uuid */
+            user_id: string;
+            name: string;
+            /** @enum {string} */
+            role: "lead" | "member";
+        };
+        Period: {
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string | null;
+        };
+        WorkLog: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            user_name: string;
+            activity: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string;
+        };
+        Part: {
+            code: string;
+            name: string;
+            unit: string;
+            qty: number;
+        };
+        Comment: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            user_id: string;
+            user_name: string;
+            text: string;
+            /** Format: date-time */
+            created_at: string;
+        };
         AuditLog: {
             /** Format: int64 */
             id: number;
@@ -899,6 +1427,9 @@ export interface components {
             /** Format: uuid */
             actor_id: string | null;
             actor_name: string;
+            /** Format: uuid */
+            on_behalf_of_id: string | null;
+            on_behalf_of_name: string | null;
             entity_type: string;
             entity_id: string;
             action: string;
@@ -1784,6 +2315,8 @@ export interface operations {
                 priority?: components["schemas"]["Priority"];
                 asset_id?: string;
                 line_id?: string;
+                /** @description Only the jobs this person works on */
+                assigned?: boolean;
                 /** @description Only the jobs this person reported */
                 mine?: boolean;
                 page?: components["parameters"]["Page"];
@@ -1935,6 +2468,394 @@ export interface operations {
             409: components["responses"]["Error"];
             415: components["responses"]["Error"];
             422: components["responses"]["Error"];
+        };
+    };
+    assignWorkOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Assignment"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    dispatchWorkOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Dispatch"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    requestHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HelpInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    closeHelp: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    classifyWorkOrder: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Classification"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    addWorkLog: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkLogInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    setPart: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    addComment: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CommentInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    machineStopped: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    correctStop: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopCorrection"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    correctAsset: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetCorrection"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    setPartsEta: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PartsEtaInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    productionReady: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    approveUnknownCause: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Reason"];
+            };
+        };
+        responses: {
+            200: components["responses"]["WorkOrder"];
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listTechnicians: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Technicians */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Technician"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     addAttachment: {
@@ -2100,6 +3021,120 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             415: components["responses"]["Error"];
+        };
+    };
+    listActings: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageInfo"] & {
+                        items: components["schemas"]["Acting"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    createActing: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActingInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acting"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            415: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+        };
+    };
+    listDeputies: {
+        parameters: {
+            query?: {
+                /** @description For administrators. The caller if left out */
+                principal_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description People who may stand in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Person"][];
+                    };
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+        };
+    };
+    cancelActing: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": components["parameters"]["Csrf"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ended */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
         };
     };
     listUsers: {

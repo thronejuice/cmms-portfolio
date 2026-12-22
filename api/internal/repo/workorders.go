@@ -14,45 +14,63 @@ import (
 )
 
 type WorkOrder struct {
-	ID               uuid.UUID     `json:"id"`
-	No               string        `json:"no"`
-	Type             string        `json:"type"`
-	Status           domain.Status `json:"status"`
-	Priority         string        `json:"priority"`
-	Symptom          string        `json:"symptom"`
-	MachineCondition string        `json:"machine_condition"`
-	SafetyRisk       bool          `json:"safety_risk"`
-	ImpactNote       *string       `json:"impact_note"`
-	AffectedQty      *int          `json:"affected_qty"`
-	DetectedAt       time.Time     `json:"detected_at"`
-	ReportedAt       time.Time     `json:"reported_at"`
-	TriagedAt        *time.Time    `json:"triaged_at"`
-	StoppedSince     *time.Time    `json:"stopped_since"` // set while the machine is down
-	ReporterID       uuid.UUID     `json:"reporter_id"`
-	ReporterName     string        `json:"reporter_name"`
-	AssetID          uuid.UUID     `json:"asset_id"`
-	AssetCode        string        `json:"asset_code"`
-	AssetName        string        `json:"asset_name"`
-	LineID           uuid.UUID     `json:"line_id"`
-	LineCode         string        `json:"line_code"`
-	DuplicateOfID    *uuid.UUID    `json:"duplicate_of_id"`
-	DuplicateOfNo    *string       `json:"duplicate_of_no"`
-	PreviousID       *uuid.UUID    `json:"previous_id"`
-	PreviousNo       *string       `json:"previous_no"`
+	ID                  uuid.UUID     `json:"id"`
+	No                  string        `json:"no"`
+	Type                string        `json:"type"`
+	Status              domain.Status `json:"status"`
+	Priority            string        `json:"priority"`
+	Symptom             string        `json:"symptom"`
+	MachineCondition    string        `json:"machine_condition"`
+	SafetyRisk          bool          `json:"safety_risk"`
+	ImpactNote          *string       `json:"impact_note"`
+	AffectedQty         *int          `json:"affected_qty"`
+	DetectedAt          time.Time     `json:"detected_at"`
+	ReportedAt          time.Time     `json:"reported_at"`
+	TriagedAt           *time.Time    `json:"triaged_at"`
+	StoppedSince        *time.Time    `json:"stopped_since"` // set while the machine is down
+	ReporterID          uuid.UUID     `json:"reporter_id"`
+	ReporterName        string        `json:"reporter_name"`
+	AssetID             uuid.UUID     `json:"asset_id"`
+	AssetCode           string        `json:"asset_code"`
+	AssetName           string        `json:"asset_name"`
+	LineID              uuid.UUID     `json:"line_id"`
+	LineCode            string        `json:"line_code"`
+	LeadID              *uuid.UUID    `json:"lead_id"`
+	LeadName            *string       `json:"lead_name"`
+	AcknowledgedAt      *time.Time    `json:"acknowledged_at"`
+	ArrivedAt           *time.Time    `json:"arrived_at"`
+	RestoredAt          *time.Time    `json:"restored_at"`
+	ClosedAt            *time.Time    `json:"closed_at"`
+	PartsEta            *time.Time    `json:"parts_eta"`
+	ProductionReadyAt   *time.Time    `json:"production_ready_at"`
+	FailureCategoryID   *uuid.UUID    `json:"failure_category_id"`
+	RootCauseID         *uuid.UUID    `json:"root_cause_id"`
+	RepairActionID      *uuid.UUID    `json:"repair_action_id"`
+	Diagnosis           *string       `json:"diagnosis"`
+	BreachReasonID      *uuid.UUID    `json:"breach_reason_id"`
+	UnknownCauseReason  *string       `json:"unknown_cause_reason"`
+	ExceptionApprovedBy *uuid.UUID    `json:"exception_approved_by"`
+	DuplicateOfID       *uuid.UUID    `json:"duplicate_of_id"`
+	DuplicateOfNo       *string       `json:"duplicate_of_no"`
+	PreviousID          *uuid.UUID    `json:"previous_id"`
+	PreviousNo          *string       `json:"previous_no"`
 
-	AreaID       uuid.UUID `json:"-"`
-	PlantID      uuid.UUID `json:"-"`
-	SLAVersionID uuid.UUID `json:"-" gorm:"column:sla_version_id"`
+	AreaID           uuid.UUID `json:"-"`
+	PlantID          uuid.UUID `json:"-"`
+	SLAVersionID     uuid.UUID `json:"-" gorm:"column:sla_version_id"`
+	Timezone         string    `json:"-"`
+	RootCauseUnknown bool      `json:"-"`
 }
 
 // Urgent jobs are announced to every technician on duty.
 func (w WorkOrder) Urgent() bool { return w.SafetyRisk || w.StoppedSince != nil }
 
 type WorkOrderEvent struct {
-	At        time.Time     `json:"at"`
-	Status    domain.Status `json:"status"`
-	ActorName string        `json:"actor_name"`
-	Note      *string       `json:"note"`
+	At             time.Time     `json:"at"`
+	Status         domain.Status `json:"status"`
+	ActorName      string        `json:"actor_name"`
+	OnBehalfOfName *string       `json:"on_behalf_of_name"`
+	Note           *string       `json:"note"`
 }
 
 type Request struct {
@@ -83,9 +101,13 @@ const (
 	workOrderColumns = `SELECT w.id, w.wo_no AS no, w.type, w.status, w.priority, w.symptom, w.machine_condition, w.safety_risk, w.impact_note, w.affected_qty, w.detected_at, w.reported_at, w.triaged_at,
 		(SELECT d.started_at FROM downtime_events d WHERE d.wo_id = w.id AND d.ended_at IS NULL) AS stopped_since, w.reporter_id, u.name AS reporter_name,
 		x.id AS asset_id, x.asset_code, x.name AS asset_name, l.id AS line_id, l.code AS line_code, a.id AS area_id, a.plant_id, w.sla_version_id,
-		w.duplicate_of_id, dup.wo_no AS duplicate_of_no, w.previous_id, prev.wo_no AS previous_no`
+		w.duplicate_of_id, dup.wo_no AS duplicate_of_no, w.previous_id, prev.wo_no AS previous_no,
+		lead.id AS lead_id, lead.name AS lead_name, w.acknowledged_at, w.arrived_at, w.restored_at, w.closed_at, w.parts_eta, w.production_ready_at,
+		w.failure_category_id, w.root_cause_id, w.repair_action_id, w.diagnosis, w.breach_reason_id, w.unknown_cause_reason, w.exception_approved_by,
+		(SELECT timezone FROM plants WHERE id = a.plant_id) AS timezone, coalesce((SELECT is_unknown FROM taxonomy_terms WHERE id = w.root_cause_id), false) AS root_cause_unknown`
 	workOrderTables = ` FROM work_orders w JOIN users u ON u.id = w.reporter_id JOIN assets x ON x.id = w.asset_id JOIN production_lines l ON l.id = x.line_id JOIN areas a ON a.id = l.area_id
-		LEFT JOIN work_orders dup ON dup.id = w.duplicate_of_id LEFT JOIN work_orders prev ON prev.id = w.previous_id`
+		LEFT JOIN work_orders dup ON dup.id = w.duplicate_of_id LEFT JOIN work_orders prev ON prev.id = w.previous_id
+		LEFT JOIN work_order_assignments wl ON wl.wo_id = w.id AND wl.role = 'lead' LEFT JOIN users lead ON lead.id = wl.user_id`
 )
 
 type WorkOrderFilter struct {
@@ -95,6 +117,7 @@ type WorkOrderFilter struct {
 	AssetID    *uuid.UUID
 	LineID     *uuid.UUID
 	ReporterID *uuid.UUID
+	CrewID     *uuid.UUID
 }
 
 func (s *Store) WorkOrders(ctx context.Context, scopes authz.Scopes, f WorkOrderFilter, limit, offset int) (list []WorkOrder, total int64, err error) {
@@ -117,6 +140,9 @@ func (s *Store) WorkOrders(ctx context.Context, scopes authz.Scopes, f WorkOrder
 	}
 	if f.ReporterID != nil {
 		add("w.reporter_id = ?", *f.ReporterID)
+	}
+	if f.CrewID != nil {
+		add("EXISTS (SELECT 1 FROM work_order_assignments c WHERE c.wo_id = w.id AND c.user_id = ?)", *f.CrewID)
 	}
 	db := s.db.WithContext(ctx)
 	if err = db.Raw("SELECT count(*)"+workOrderTables+" WHERE "+where, args...).Scan(&total).Error; err != nil {
@@ -186,18 +212,27 @@ func (s *Store) CreateBreakdown(ctx context.Context, n NewWorkOrder) error {
 	return db.Exec("INSERT INTO restoration_periods (wo_id, started_at) VALUES (?, ?)", n.ID, from).Error
 }
 
-// SaveWorkOrder writes the fields that triage and status changes may touch.
+// SaveWorkOrder writes the fields that a change may touch. The machine and the crew have their own functions.
 func (s *Store) SaveWorkOrder(ctx context.Context, w WorkOrder) error {
-	return s.db.WithContext(ctx).Exec("UPDATE work_orders SET status = ?, priority = ?, impact_note = ?, affected_qty = ?, triaged_at = ?, duplicate_of_id = ?, updated_at = now() WHERE id = ?",
-		w.Status, w.Priority, w.ImpactNote, w.AffectedQty, w.TriagedAt, w.DuplicateOfID, w.ID).Error
+	return s.db.WithContext(ctx).Exec(`UPDATE work_orders SET status = ?, priority = ?, impact_note = ?, affected_qty = ?, detected_at = ?, triaged_at = ?, duplicate_of_id = ?,
+		acknowledged_at = ?, arrived_at = ?, restored_at = ?, closed_at = ?, parts_eta = ?, production_ready_at = ?, failure_category_id = ?, root_cause_id = ?, repair_action_id = ?,
+		diagnosis = ?, breach_reason_id = ?, unknown_cause_reason = ?, exception_approved_by = ?, updated_at = now() WHERE id = ?`,
+		w.Status, w.Priority, w.ImpactNote, w.AffectedQty, w.DetectedAt, w.TriagedAt, w.DuplicateOfID,
+		w.AcknowledgedAt, w.ArrivedAt, w.RestoredAt, w.ClosedAt, w.PartsEta, w.ProductionReadyAt, w.FailureCategoryID, w.RootCauseID, w.RepairActionID,
+		w.Diagnosis, w.BreachReasonID, w.UnknownCauseReason, w.ExceptionApprovedBy, w.ID).Error
 }
 
-func (s *Store) AddEvent(ctx context.Context, wo uuid.UUID, status domain.Status, actor uuid.UUID, note string) error {
-	return s.db.WithContext(ctx).Exec("INSERT INTO work_order_events (wo_id, status, actor_id, note) VALUES (?, ?, ?, nullif(?, ''))", wo, status, actor, note).Error
+// ChangeAsset drops the link to a previous job, because that one was about the other machine.
+func (s *Store) ChangeAsset(ctx context.Context, wo, asset uuid.UUID) error {
+	return s.db.WithContext(ctx).Exec("UPDATE work_orders SET asset_id = ?, previous_id = NULL, updated_at = now() WHERE id = ?", asset, wo).Error
+}
+
+func (s *Store) AddEvent(ctx context.Context, wo uuid.UUID, status domain.Status, actor uuid.UUID, behalf *uuid.UUID, note string) error {
+	return s.db.WithContext(ctx).Exec("INSERT INTO work_order_events (wo_id, status, actor_id, on_behalf_of_id, note) VALUES (?, ?, ?, ?, nullif(?, ''))", wo, status, actor, behalf, note).Error
 }
 
 func (s *Store) Events(ctx context.Context, wo uuid.UUID) (list []WorkOrderEvent, err error) {
-	err = s.db.WithContext(ctx).Raw("SELECT e.at, e.status, e.note, u.name AS actor_name FROM work_order_events e JOIN users u ON u.id = e.actor_id WHERE wo_id = ? ORDER BY e.id", wo).Scan(&list).Error
+	err = s.db.WithContext(ctx).Raw("SELECT e.at, e.status, e.note, u.name AS actor_name, b.name AS on_behalf_of_name FROM work_order_events e JOIN users u ON u.id = e.actor_id LEFT JOIN users b ON b.id = e.on_behalf_of_id WHERE wo_id = ? ORDER BY e.id", wo).Scan(&list).Error
 	return
 }
 
@@ -256,14 +291,16 @@ type Notification struct {
 	ReadAt    *time.Time `json:"read_at"`
 }
 
-// Holders lists the active people with a role whose scope includes the job's line.
+// Holders lists the active people with a role over the job's line, including deputies of those who are away.
 func (s *Store) Holders(ctx context.Context, role string, w WorkOrder, onDutyOnly bool) (ids []uuid.UUID, err error) {
-	sql := `SELECT DISTINCT u.id FROM users u JOIN user_roles r ON r.user_id = u.id JOIN user_scopes c ON c.user_id = u.id
-		WHERE u.status = 'active' AND r.role_code = ? AND c.plant_id = ? AND (c.area_id IS NULL OR c.area_id = ?) AND (c.line_id IS NULL OR c.line_id = ?)`
+	sql := `SELECT DISTINCT u.id FROM (SELECT user_id AS holder, user_id AS principal FROM user_roles WHERE role_code = ?
+			UNION ALL SELECT a.deputy_id, a.principal_id FROM acting_assignments a JOIN user_roles r ON r.user_id = a.principal_id WHERE r.role_code = ? AND r.role_code IN ? AND ` + actingNow + `) h
+		JOIN users u ON u.id = h.holder JOIN users b ON b.id = h.principal JOIN user_scopes c ON c.user_id = h.principal
+		WHERE u.status = 'active' AND b.status = 'active' AND c.plant_id = ? AND (c.area_id IS NULL OR c.area_id = ?) AND (c.line_id IS NULL OR c.line_id = ?)`
 	if onDutyOnly {
 		sql += " AND EXISTS (SELECT 1 FROM duty_sessions d WHERE d.user_id = u.id AND d.ended_at IS NULL)"
 	}
-	err = s.db.WithContext(ctx).Raw(sql, role, w.PlantID, w.AreaID, w.LineID).Scan(&ids).Error
+	err = s.db.WithContext(ctx).Raw(sql, role, role, authz.ActingRoles, w.PlantID, w.AreaID, w.LineID).Scan(&ids).Error
 	return
 }
 

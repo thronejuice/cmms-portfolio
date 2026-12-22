@@ -1,9 +1,9 @@
 # Backend Plan — Go Fiber API
 
 > ข้อมูลและตัวเลขในเอกสารนี้เป็นสมมติสำหรับ portfolio · กฎธุรกิจอ้างอิง [PLAN.md](PLAN.md) §2
-> **สถานะ:** B0–B3 ทำแล้ว (โค้ดอยู่ใน `api/`) · B4–B7 ยังไม่เริ่ม · เว็บยังใช้ข้อมูลจำลองจนถึง B7
+> **สถานะ:** B0–B4 ทำแล้ว (โค้ดอยู่ใน `api/`) · B5–B7 ยังไม่เริ่ม · เว็บยังใช้ข้อมูลจำลองจนถึง B7
 
-### จุดที่ทำต่างจากแผนเดิม (B0–B3)
+### จุดที่ทำต่างจากแผนเดิม (B0–B4)
 
 - **OpenAPI 3.0.3** แทน 3.1 เพราะเครื่องมือฝั่ง Go ที่ใช้ตรวจ response ใน test รองรับเต็มที่กว่า
 - **test กับฐานข้อมูล** ใช้ PostgreSQL จาก `TEST_DATABASE_URL` และสร้างฐานใหม่ให้ทุก test แทน testcontainers
@@ -20,8 +20,14 @@
 - **ตัวเลือกประเภทความเสีย/สาเหตุราก/วิธีซ่อม/สาเหตุเกิน SLA** อยู่ตารางเดียว `taxonomy_terms` แยกด้วย `kind`
 - **เครื่องจักร:** รหัสและค่า QR ไม่เปลี่ยนแม้ย้ายไลน์ เพราะพิมพ์ติดเครื่องไปแล้ว · รหัสโรงงาน/พื้นที่/ไลน์แก้ไม่ได้หลังสร้าง · สถานะเดินเครื่อง/หยุดคำนวณจากใบงาน (B4) ไม่เก็บในตารางเครื่อง
 - **สิทธิ์:** แก้ข้อมูลหลักและ SLA ได้เฉพาะ `admin` · ดู SLA ได้ `admin`, `manager`, `supervisor`
+- **สิทธิ์กับใบงาน (B4)** ตัดสินใน service ตามบทบาท ขอบเขต ทีมช่างในใบ และผู้รักษาการ แทน permission ระดับ route จึงตัด `breakdown.triage` ออก
+- **ผู้รักษาการ** ได้เฉพาะบทบาทหัวหน้าบำรุง/ผู้จัดการบำรุง/หัวหน้าฝ่ายผลิตของผู้ที่ตนแทน และใช้ได้บนไลน์ของคนนั้น · ทุกเหตุการณ์และ audit บันทึกว่าทำแทนใคร
+- **ไม่มีตาราง `waiting_periods` และ `production_verifications`** เพราะช่วงรอและผู้ยืนยันเครื่องอ่านได้จาก `work_order_events` · ปิดงาน ยืนยันเครื่อง และเหตุผลเกิน SLA ใช้ `transitions` ตัวเดียว
+- **อะไหล่** บันทึกเป็นยอดรวมต่อรหัส (`PUT …/parts`) แทนการบวกเพิ่ม จึงส่งซ้ำได้และแก้ที่ลงผิดได้ · ยังไม่ตัดสต็อก
+- **SLA:** ตัวคำนวณ (`internal/domain/sla.go`) ทำใน B4 เพราะต้องใช้ตอนปิดงาน · การแจ้งเตือน 50/80/เกิน อยู่ใน B5
+- **"ไม่ทราบสาเหตุ"** เป็นตัวเลือกในรายการสาเหตุรากที่มีเครื่องหมาย `is_unknown` จึงเปลี่ยนชื่อได้โดยกฎไม่พัง
 - **ยังไม่ทำจนกว่าจะมีหน้าจอใช้:** เครื่องแม่-ลูก, ทีมรับผิดชอบ, failure mode, เอกสารเครื่อง
-- **ค้างไว้:** ลบ session และ `login_attempts` เก่า (B5 พร้อม scheduler) · แก้เครื่องที่แจ้งผิด, คัดกรองย้อนหลัง และประวัติงานของเครื่อง (B4) · ผู้รักษาการ (B4)
+- **ค้างไว้:** ลบ session และ `login_attempts` เก่า (B5 พร้อม scheduler) · ป้าย "เสียซ้ำ" (B6 พร้อม KPI) · ผู้รักษาการใช้สิทธิ์ได้กับใบงานเท่านั้น ยังดู audit และ SLA แทนไม่ได้ · แก้หรือลบบันทึกแรงงานที่ลงผิดยังไม่ได้
 
 > **ต้นแบบกฎธุรกิจ:** `web/src/lib/engine.ts` และ `engine.test.ts` คือพฤติกรรมที่ตกลงแล้ว ให้ย้ายกรณีทดสอบไปเป็น test ของ `internal/domain`
 
@@ -182,7 +188,7 @@ HTTPS (nginx) · cookie HttpOnly/Secure/SameSite · CSRF · rate limit login แ
 | **B1 Identity** ✅ (≈1–2 สัปดาห์) | users/roles/permissions/scopes, session+CSRF, login/lockout, audit พื้นฐาน, seed บทบาท | login/logout ได้ · ทดสอบ permission/scope ผ่าน · session ถูกเพิกถอนทันที |
 | **B2 Master data** ✅ (≈1–2 สัปดาห์) | plants/areas/lines/assets + QR, failure taxonomy, sequences, SLA configs + escalations (+ versioning) | สร้าง/ค้นหาเครื่อง, QR resolve ถูก, แก้ SLA ไม่กระทบใบเก่า |
 | **B3 Breakdown & Triage** ✅ (≈2 สัปดาห์) | breakdown report (idempotent), ไฟล์ MinIO, triage, duplicate/cancel/reject, notifications + polling | พนักงานผลิตแจ้งได้ · หัวหน้าคัดกรองได้ · ไฟล์ตรวจชนิด/ขนาด/สิทธิ์ |
-| **B4 Work order engine** (≈3 สัปดาห์) | workflow service ครบ 16 สถานะ, assignments, work logs, labor, parts, downtime, waiting periods, classification, verification, close/reopen | transition ผิดถูกปฏิเสธ · ปิดงานถูกบล็อกเมื่อข้อมูลไม่ครบ · concurrency ปลอดภัย |
+| **B4 Work order engine** ✅ (≈3 สัปดาห์) | workflow service ครบ 16 สถานะ, assignments, work logs, labor, parts, downtime, waiting periods, classification, verification, close/reopen | transition ผิดถูกปฏิเสธ · ปิดงานถูกบล็อกเมื่อข้อมูลไม่ครบ · concurrency ปลอดภัย |
 | **B5 SLA engine & jobs** (≈2 สัปดาห์) | pure SLA calc, scheduler + jobs queue, escalation 50/80/เกิน, breach reason, pause+approval | เหตุการณ์ SLA ตรงตัวอย่าง (P1 60 นาที → 30/48/60) · ไม่ส่งซ้ำ · หลาย instance ไม่ซ้ำ |
 | **B6 KPI & reports** (≈2 สัปดาห์) | KPI endpoints, dashboard data, export CSV/XLSX/PDF | KPI ตรงตัวอย่างคำนวณ · export ตรงกับข้อมูลต้นทาง |
 | **B7 Integrate & harden** (≈2 สัปดาห์) | เปลี่ยน web เป็น `NEXT_PUBLIC_API_MODE=http`, E2E, security review, backup/restore, เอกสาร deploy | UAT pilot ผ่าน · ไม่มี critical security/data-integrity defect |

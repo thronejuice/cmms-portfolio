@@ -144,7 +144,7 @@ func TestReportBreakdown(t *testing.T) {
 	}
 
 	// A follow-up links the closed job of the same machine.
-	if _, err := e.db.Exec("UPDATE work_orders SET status = 'Closed' WHERE id = $1", d["id"]); err != nil {
+	if _, err := e.db.Exec("UPDATE work_orders SET status = 'Closed', closed_at = now() WHERE id = $1", d["id"]); err != nil {
 		t.Fatal(err)
 	}
 	if next := operator.opened(M{"previous_id": d["id"]}); next["previous_no"] != d["no"] {
@@ -245,7 +245,7 @@ func TestTriage(t *testing.T) {
 		move(c, 403, "forbidden", M{"to": "UnderTriage"})
 	}
 	move(boss, 409, "invalid_transition", M{"to": "Rejected", "reason": "x"}) // not before triage starts
-	move(boss, 422, "validation_failed", M{"to": "Closed"})
+	move(boss, 409, "invalid_transition", M{"to": "Closed"})
 	move(boss, 200, "", M{"to": "UnderTriage"})
 	move(boss, 409, "invalid_transition", M{"to": "UnderTriage"})
 

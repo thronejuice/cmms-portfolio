@@ -14,10 +14,13 @@ const (
 	SLAWrite    Permission = "sla.write"
 
 	BreakdownCreate Permission = "breakdown.create"
-	BreakdownTriage Permission = "breakdown.triage"
 	WorkOrderRead   Permission = "wo.read"
 	DutySelf        Permission = "duty.self"
+	ActingManage    Permission = "acting.manage"
 )
+
+// ActingRoles can be handed to a deputy. Other roles of the same person stay with them.
+var ActingRoles = []string{"supervisor", "manager", "prod_supervisor"}
 
 // Scope is one part of the organization a user may see. A nil area or line means all of them.
 type Scope struct {

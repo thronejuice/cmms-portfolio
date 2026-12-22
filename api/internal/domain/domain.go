@@ -10,13 +10,21 @@ import (
 type Status string
 
 const (
-	Submitted   Status = "Submitted"
-	UnderTriage Status = "UnderTriage"
-	Rejected    Status = "Rejected"
-	Cancelled   Status = "Cancelled"
-	Duplicate   Status = "Duplicate"
-	Restored    Status = "Restored"
-	Closed      Status = "Closed"
+	Submitted         Status = "Submitted"
+	UnderTriage       Status = "UnderTriage"
+	Rejected          Status = "Rejected"
+	Cancelled         Status = "Cancelled"
+	Duplicate         Status = "Duplicate"
+	Assigned          Status = "Assigned"
+	Acknowledged      Status = "Acknowledged"
+	OnSite            Status = "OnSite"
+	Repairing         Status = "Repairing"
+	WaitingParts      Status = "WaitingParts"
+	WaitingProduction Status = "WaitingProduction"
+	Testing           Status = "Testing"
+	Restored          Status = "Restored"
+	Reopened          Status = "Reopened"
+	Closed            Status = "Closed"
 )
 
 // Transition is one allowed step, the roles that may take it, and whether they must say why.
