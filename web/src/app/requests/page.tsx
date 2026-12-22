@@ -1,27 +1,36 @@
 "use client";
 import Link from "next/link";
 import { useApp } from "@/components/AppProvider";
-import { Btn, Card, PageHeader, PriorityBadge, StatusBadge, Table } from "@/components/ui";
+import { SlaLine } from "@/components/JobList";
+import { Card, PageHeader, PriorityBadge, StatusBadge } from "@/components/ui";
 import { assetById, userName } from "@/mock/data";
 import { isUrgent } from "@/lib/engine";
-import { isActive } from "@/lib/workflow";
+import { UNOWNED, isActive } from "@/lib/workflow";
+import { crewLoad } from "@/lib/todos";
 import { fmtMin, minsBetween } from "@/lib/sla";
 
 export default function Requests() {
-  const { wos, roles, now, act } = useApp(); const canTriage = roles.includes("supervisor");
-  const rows = wos.filter((w) => w.type === "BM" && isActive(w.status) && (["Submitted", "UnderTriage", "Reopened"].includes(w.status) || !w.triagedAt))
-    .sort((a, b) => a.priority.localeCompare(b.priority) || new Date(a.reportedAt).getTime() - new Date(b.reportedAt).getTime());
+  const { wos, roles, now, db } = useApp(); const canTriage = roles.includes("supervisor");
+  const rows = wos.filter((w) => w.type === "BM" && isActive(w.status) && (UNOWNED.includes(w.status) || !w.triagedAt || w.cancelRequest || w.help))
+    .sort((a, b) => +isUrgent(b) - +isUrgent(a) || a.priority.localeCompare(b.priority) || new Date(a.reportedAt).getTime() - new Date(b.reportedAt).getTime());
   return (
     <>
-      <PageHeader title="คำขอ / คัดกรอง (Triage)" sub="งานใหม่ งานที่เปิดใหม่ และงานด่วนที่ช่างรับเองซึ่งรอคัดกรองย้อนหลัง" />
-      <Card>{rows.length === 0 ? <p className="p-4 text-sm text-slate-500">ไม่มีคำขอที่รอคัดกรอง</p> :
-        <Table head={["เลขที่", "เครื่อง", "อาการ", "ผู้แจ้ง", "แจ้งมาแล้ว", "P", "สถานะ", ""]} rows={rows.map((w) => [
-          <Link key="n" href={`/work-orders/${w.id}`} className="whitespace-nowrap font-mono text-blue-700">{w.no}</Link>, assetById(w.assetId)?.name,
-          <span key="t">{isUrgent(w) && <b className="text-red-700">ด่วน · </b>}{w.safetyRisk && "⚠️ "}{w.title}</span>, userName(w.reporter), fmtMin(minsBetween(w.reportedAt, now)), <PriorityBadge key="p" p={w.priority} />,
-          <span key="s"><StatusBadge s={w.status} />{w.lead && !w.triagedAt && <span className="mt-1 block text-xs text-slate-500">{userName(w.lead)} รับเอง</span>}</span>,
-          canTriage && w.status === "Submitted" ? <Btn key="a" className="whitespace-nowrap" onClick={() => act({ type: "transition", id: w.id, to: "UnderTriage" })}>เริ่มคัดกรอง</Btn>
-            : <Link key="a" href={`/work-orders/${w.id}`} className="inline-flex min-h-11 items-center whitespace-nowrap rounded-lg border border-slate-300 px-4 text-sm">{canTriage ? "คัดกรอง/มอบหมาย" : "ดูใบงาน"}</Link>])} />}
-      </Card>
+      <PageHeader title="คำขอ / คัดกรอง (Triage)" sub="งานใหม่ งานที่เปิดใหม่ งานด่วนที่ช่างรับเอง และคำขอจากช่างหรือผู้แจ้ง" />
+      <div className="grid items-start gap-4 lg:grid-cols-3">
+        <Card title="รอหัวหน้าบำรุง" className="lg:col-span-2">{rows.length === 0 ? <p className="text-sm text-slate-500">ไม่มีคำขอที่รอคัดกรอง</p> :
+          <ul className="divide-y divide-slate-200">{rows.map((w) => <li key={w.id} className="flex flex-col gap-3 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center">
+            <div className="min-w-0 flex-1 text-sm"><p className="flex flex-wrap items-center gap-2"><PriorityBadge p={w.priority} /><b>{assetById(w.assetId)?.name}</b><StatusBadge s={w.status} />{isUrgent(w) && <b className="text-red-700">ด่วน</b>}</p>
+              <p className="mt-1">{w.safetyRisk && "⚠️ "}{w.title}</p>
+              <p className="mt-0.5 text-xs text-slate-500"><span className="font-mono">{w.no}</span> แจ้งโดย {userName(w.reporter)} {fmtMin(minsBetween(w.reportedAt, now))}ก่อน</p><SlaLine wo={w} className="mt-0.5" />
+              {w.lead && !w.triagedAt && <p className="text-xs text-slate-600">{userName(w.lead)} รับเอง</p>}
+              {w.help && <p className="text-xs font-semibold text-orange-700">{userName(w.help.by)} {w.help.kind === "help" ? "ขอคนช่วย" : "ขอส่งต่องาน"}: {w.help.reason}</p>}
+              {w.cancelRequest && <p className="text-xs font-semibold text-orange-700">ผู้แจ้งขอยกเลิก: {w.cancelRequest.reason}</p>}</div>
+            <Link href={`/work-orders/${w.id}`} className={`inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg px-4 text-sm font-medium ${canTriage ? "bg-blue-700 text-white" : "border border-slate-300"}`}>{!canTriage ? "ดูใบงาน" : UNOWNED.includes(w.status) ? "คัดกรองและมอบหมาย" : "เปิดเพื่อตอบ"}</Link></li>)}</ul>}
+        </Card>
+        <Card title="ภาระงานช่าง"><ul className="space-y-4">{crewLoad(db).map(({ user, onDuty, jobs }) => <li key={user.id} className="text-sm">
+          <p className="flex flex-wrap items-baseline justify-between gap-x-2"><b>{user.name}</b><span className={onDuty ? "text-green-700" : "text-slate-500"}>{onDuty ? "เข้ากะ" : "ออกกะ"}</span></p><p className="text-xs text-slate-500">{user.team} · งานเปิด {jobs.length}</p>
+          <ul className="mt-1 space-y-1">{jobs.map((w) => <li key={w.id}><Link href={`/work-orders/${w.id}`} className="flex min-h-9 flex-wrap items-center gap-2 rounded bg-slate-50 px-2 py-1 hover:bg-slate-100"><PriorityBadge p={w.priority} /><span className="min-w-0 flex-1 truncate">{assetById(w.assetId)?.name}</span><StatusBadge s={w.status} /></Link></li>)}</ul></li>)}</ul></Card>
+      </div>
     </>
   );
 }

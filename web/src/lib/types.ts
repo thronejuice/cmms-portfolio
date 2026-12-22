@@ -18,6 +18,7 @@ export interface WoEvent { at: string; status: WoStatus; actor: string; onBehalf
 export interface WorkLog { id: string; user: string; activity: string; start: string; end: string }
 export type AttachmentKind = "before" | "after" | "other";
 export interface Attachment { id: string; name: string; kind: AttachmentKind; dataUrl: string; by: string; at: string }
+export interface Comment { id: string; by: string; at: string; text: string }
 export interface PartUsed { code: string; name: string; qty: number; unit: string }
 
 export interface WorkOrder {
@@ -34,6 +35,15 @@ export interface WorkOrder {
   failureCategory?: string; rootCause?: string; repairAction?: string; diagnosis?: string;
   unknownCauseReason?: string; exceptionApprovedBy?: string;
   duplicateOf?: string; previousId?: string; breachReason?: string;
+  /** Reporter asked to withdraw this report; the supervisor decides. */
+  cancelRequest?: { by: string; at: string; reason: string };
+  /** A technician needs another pair of hands, or wants to pass the job on. The supervisor answers by assigning. */
+  help?: { by: string; at: string; kind: "help" | "handover"; reason: string };
+  /** When the parts are expected. Only while waiting for parts. */
+  partsEta?: string;
+  /** Production has released the machine. Only while waiting for production. */
+  productionReadyAt?: string;
+  comments: Comment[];
   events: WoEvent[]; parts: PartUsed[]; workLogs: WorkLog[]; attachments: Attachment[];
 }
 

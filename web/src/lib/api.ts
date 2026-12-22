@@ -9,7 +9,7 @@ export interface CmmsApi {
   run(cmd: Command, actor: string): Promise<string | undefined>;
 }
 
-const KEY = "cmms-portfolio-db-v2";
+const KEY = "cmms-portfolio-db-v3";
 let memory: Db | null = null;
 
 // Demo clock: starts at the fixed demo "now", advances in real time, and resumes from the last time seen after a reload.

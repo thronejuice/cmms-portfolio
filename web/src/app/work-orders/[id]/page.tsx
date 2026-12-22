@@ -5,9 +5,10 @@ import clsx from "clsx";
 import { useApp } from "@/components/AppProvider";
 import { Card, PageHeader, PriorityBadge, SLA_TEXT, StatusBadge } from "@/components/ui";
 import { ActionPanel, PhotoPanel, RepairPanel, StopTimePanel, TriagePanel } from "@/components/WoPanels";
+import { CommentPanel, CorrectAsset } from "@/components/WoRequests";
 import { assetById, userName } from "@/mock/data";
 import { ESCALATION_BREACH_TO, computeSla, downtimeMin, fmtMin } from "@/lib/sla";
-import { MAIN_FLOW, STATUS_LABEL, isVoid } from "@/lib/workflow";
+import { MAIN_FLOW, STATUS_LABEL, UNOWNED, isVoid } from "@/lib/workflow";
 import { REPEAT_DAYS, authorityFor, repeatOf } from "@/lib/engine";
 import { fmtDateTime } from "@/lib/time";
 
@@ -20,7 +21,7 @@ export default function WoDetail({ params }: { params: Promise<{ id: string }> }
   const asset = assetById(wo.assetId); const slas = computeSla(wo, now); const bm = wo.type === "BM"; const ended = isVoid(wo.status) || wo.status === "Closed";
   const flowIdx = MAIN_FLOW.indexOf(wo.status.startsWith("Waiting") ? "Repairing" : wo.status);
   const visited = new Set(wo.events.map((e) => e.status));
-  const canTriage = bm && !ended && wo.status !== "Submitted" && authorityFor(db, user!.id, now, ["supervisor"]);
+  const canTriage = bm && !ended && !UNOWNED.includes(wo.status) && authorityFor(db, user!.id, now, ["supervisor"]);
   const repeat = repeatOf(wo, wos); const dups = wos.filter((w) => w.duplicateOf === wo.id);
   const link = (target: string) => <Link className="font-mono text-blue-700 underline" href={`/work-orders/${target}`}>{target}</Link>;
   return (
@@ -34,33 +35,36 @@ export default function WoDetail({ params }: { params: Promise<{ id: string }> }
           {repeat && <p>🔁 เสียซ้ำ: ประเภทเดียวกับ {link(repeat.id)} ภายใน {REPEAT_DAYS} วัน</p>}
           {wo.lead && !wo.triagedAt && !ended && bm && <p>ช่างรับงานเอง รอหัวหน้าบำรุงคัดกรองย้อนหลัง</p>}
         </div>)}
-      <div className="grid gap-4 lg:grid-cols-3">
-        <div className="min-w-0 space-y-4 lg:col-span-2">
-          <Card title="สถานะ (Workflow)"><ol className="flex flex-wrap gap-1.5">{MAIN_FLOW.map((s, i) => (
+      {/* On a phone the two columns dissolve, so the next step and the SLA come first. */}
+      <div className="flex flex-col gap-4 lg:grid lg:grid-cols-3">
+        <div className="contents min-w-0 lg:col-span-2 lg:block lg:space-y-4">
+          <div className="order-1"><ActionPanel wo={wo} /></div>
+          <Card title="สถานะ (Workflow)" className="order-3"><ol className="flex flex-wrap gap-1.5">{MAIN_FLOW.map((s, i) => (
             <li key={s} aria-current={i === flowIdx ? "step" : undefined} className={clsx("rounded-full px-3 py-1 text-xs", i < flowIdx && visited.has(s) ? "bg-blue-700 text-white" : i === flowIdx ? "bg-orange-600 font-bold text-white" : "bg-slate-100 text-slate-600")}>{i < flowIdx && visited.has(s) ? "✓ " : ""}{STATUS_LABEL[s]}{i < flowIdx && !visited.has(s) && " (ข้าม)"}</li>))}</ol>
             {wo.status.startsWith("Waiting") && <p className="mt-2 rounded bg-amber-50 p-2 text-xs text-amber-900">⏱ {STATUS_LABEL[wo.status]}: Restoration SLA ยังนับต่อ</p>}</Card>
-          <ActionPanel wo={wo} />
-          {bm && !isVoid(wo.status) && <RepairPanel wo={wo} />}
-          <PhotoPanel wo={wo} />
-          <Card title="Timeline">
+          <div className="order-4"><CommentPanel wo={wo} /></div>
+          {bm && !isVoid(wo.status) && <div className="order-6"><RepairPanel wo={wo} /></div>}
+          <div className="order-7"><PhotoPanel wo={wo} /></div>
+          <Card title="Timeline" className="order-8">
             <ul className="space-y-2 text-sm">{wo.events.map((e, i) => <li key={i} className="flex flex-col gap-x-3 border-l-2 border-blue-200 pl-3 sm:flex-row"><span className="w-32 shrink-0 text-xs text-slate-500">{fmtDateTime(e.at)}</span><span><b>{STATUS_LABEL[e.status]}</b> · {userName(e.actor)}{e.onBehalfOf && ` (แทน ${userName(e.onBehalfOf)})`}{e.note && <span className="text-slate-600"> — {e.note}</span>}</span></li>)}</ul>
           </Card>
         </div>
-        <div className="min-w-0 space-y-4">
-          <Card title="SLA">{slas.length ? <ul className="space-y-3">{slas.map((m) => (
+        <div className="contents min-w-0 lg:block lg:space-y-4">
+          <Card title="SLA" className="order-2">{slas.length ? <ul className="space-y-3">{slas.map((m) => (
             <li key={m.label}><div className="flex justify-between text-sm"><b>{m.label}</b><span>{fmtMin(m.elapsed)} / {fmtMin(m.target)}</span></div>
               <div className="my-1 h-2 rounded bg-slate-100"><div className={clsx("h-2 rounded", m.state === "breached" ? "bg-red-600" : m.state === "escalated" ? "bg-orange-500" : m.state === "warning" ? "bg-amber-400" : "bg-green-600")} style={{ width: `${Math.min(100, (m.elapsed / m.target) * 100)}%` }} /></div>
               <span className="text-xs text-slate-500">{SLA_TEXT[m.state]}{!m.done && " (กำลังนับ)"}</span></li>))}</ul> : <p className="text-sm text-slate-500">{bm ? "ใบนี้ไม่นับ SLA" : "SLA ใช้กับงาน BM เท่านั้น"}</p>}
             {slas.length > 0 && <p className="mt-3 text-xs text-slate-500">เกิน SLA แจ้ง {ESCALATION_BREACH_TO[wo.priority]} · นับต่อเนื่อง 24 ชม.</p>}
             {wo.breachReason && <p className="mt-1 text-xs text-red-700">สาเหตุเกิน SLA: {wo.breachReason}</p>}</Card>
-          {canTriage && <TriagePanel key={wo.priority} wo={wo} />}
-          <Card title="รายละเอียดการแจ้ง"><dl className="space-y-1 text-sm">{([["ผู้แจ้ง", userName(wo.reporter)], ["สภาพเครื่อง", CONDITION[wo.machineCondition]], ["ความเสี่ยงความปลอดภัย", wo.safetyRisk ? "⚠️ มี" : "ไม่มี"], ["ผลกระทบ", wo.impactNote ?? "—"], ["จำนวนที่กระทบ", wo.affectedQty === undefined ? "—" : `${wo.affectedQty.toLocaleString()} ชิ้น`], ["ช่างหลัก", userName(wo.lead)], ["ช่างร่วม", wo.members.map(userName).join(", ") || "—"]]).map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">{k}</dt><dd className="text-right">{v}</dd></div>)}</dl></Card>
-          {bm && <Card title="เวลาและ downtime"><dl className="space-y-1 text-xs">{([["พบเหตุ", wo.detectedAt], ["แจ้งซ่อม", wo.reportedAt], ["ช่างรับทราบ", wo.acknowledgedAt], ["ช่างถึงหน้างาน", wo.arrivedAt], ["ฝ่ายผลิตยืนยัน", wo.restoredAt], ["ปิดงาน", wo.closedAt]] as const).map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-slate-500">{k}</dt><dd>{fmtDateTime(v)}</dd></div>)}</dl>
+          {canTriage && <div className="order-5"><TriagePanel key={wo.priority} wo={wo} /></div>}
+          <Card title="รายละเอียดการแจ้ง" className="order-9"><dl className="space-y-1 text-sm">{([["ผู้แจ้ง", userName(wo.reporter)], ["สภาพเครื่อง", CONDITION[wo.machineCondition]], ["ความเสี่ยงความปลอดภัย", wo.safetyRisk ? "⚠️ มี" : "ไม่มี"], ["ผลกระทบ", wo.impactNote ?? "—"], ["จำนวนที่กระทบ", wo.affectedQty === undefined ? "—" : `${wo.affectedQty.toLocaleString()} ชิ้น`], ["ช่างหลัก", userName(wo.lead)], ["ช่างร่วม", wo.members.map(userName).join(", ") || "—"]]).map(([k, v]) => <div key={k} className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">{k}</dt><dd className="text-right">{v}</dd></div>)}</dl></Card>
+          {bm && <Card title="เวลาและ downtime" className="order-10"><dl className="space-y-1 text-xs">{([["พบเหตุ", wo.detectedAt], ["แจ้งซ่อม", wo.reportedAt], ["ช่างรับทราบ", wo.acknowledgedAt], ["ช่างถึงหน้างาน", wo.arrivedAt], ["ฝ่ายผลิตยืนยัน", wo.restoredAt], ["ปิดงาน", wo.closedAt]] as const).map(([k, v]) => <div key={k} className="flex justify-between"><dt className="text-slate-500">{k}</dt><dd>{fmtDateTime(v)}</dd></div>)}</dl>
             <p className="mt-3 text-sm font-semibold">Downtime รวม {fmtMin(downtimeMin(wo, now))}</p>
             {wo.downtimes.length ? <ul className="text-xs text-slate-600">{wo.downtimes.map((d, i) => <li key={i}>หยุด {fmtDateTime(d.start)} → {d.end ? fmtDateTime(d.end) : "ยังหยุดอยู่"}</li>)}</ul> : <p className="text-xs text-slate-500">เครื่องยังไม่เคยหยุด</p>}
             <StopTimePanel wo={wo} /></Card>}
-          <Card title="ข้อมูลเครื่อง"><p className="text-sm">{asset?.line}</p><p className="text-sm text-slate-500">{asset?.manufacturer} {asset?.model}</p><Link href={`/assets/${asset?.id}`} className="mt-2 inline-block text-sm text-blue-700">ดูประวัติเครื่อง →</Link>
-            {bm && wo.status === "Closed" && user!.role !== "viewer" && <Link href={`/report?asset=${wo.assetId}&prev=${wo.id}`} className="mt-3 block rounded-lg border border-slate-300 p-2 text-center text-sm">เสียอีก → แจ้งใบใหม่</Link>}</Card>
+          <Card title="ข้อมูลเครื่อง" className="order-11"><p className="text-sm font-medium">{asset?.name}</p><p className="text-sm">{asset?.line}</p><p className="text-sm text-slate-500">{asset?.manufacturer} {asset?.model}</p><Link href={`/assets/${asset?.id}`} className="mt-2 inline-block text-sm text-blue-700">ดูประวัติเครื่อง →</Link>
+            {bm && wo.status === "Closed" && user!.role !== "viewer" && <Link href={`/report?asset=${wo.assetId}&prev=${wo.id}`} className="mt-3 block rounded-lg border border-slate-300 p-2 text-center text-sm">เสียอีก → แจ้งใบใหม่</Link>}
+            <CorrectAsset wo={wo} /></Card>
         </div>
       </div>
     </>

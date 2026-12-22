@@ -1,4 +1,4 @@
-import type { WorkOrder } from "./types";
+import type { AuditEntry, WorkOrder } from "./types";
 import { assetById, userName } from "@/mock/data";
 import { computeSla, downtimeMin } from "./sla";
 import { handsOnMin } from "./kpi";
@@ -23,8 +23,13 @@ export function workOrdersCsv(wos: WorkOrder[], now: string) {
     return [w.no, w.type, a?.code, a?.name, a?.line, w.title, w.priority, STATUS_LABEL[w.status], userName(w.reporter), w.lead && userName(w.lead), t(w.reportedAt), t(w.downtimes[0]?.start), t(w.acknowledgedAt), t(w.arrivedAt), t(w.restoredAt), t(w.closedAt),
       Math.round(downtimeMin(w, now)), Math.round(handsOnMin(w, now)), verdict("Response"), verdict("Arrival"), verdict("Restoration"), w.failureCategory, w.rootCause, w.repairAction, w.breachReason];
   });
-  return [head, ...rows].map((r) => r.map(csvCell).join(",")).join("\r\n");
+  return toCsv([head, ...rows]);
 }
+const toCsv = (rows: Cell[][]) => rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+/** Audit values are plain text, except some that hold a timestamp. */
+export const auditValue = (v?: string) => (v && /^\d{4}-\d\d-\d\dT/.test(v) ? t(v) : v);
+export const auditCsv = (rows: AuditEntry[]) => toCsv([["เวลา", "ผู้ทำ", "ทำแทน", "รายการ", "การกระทำ", "เดิม", "ใหม่", "เหตุผล"],
+  ...rows.map((a): Cell[] => [t(a.at), userName(a.actor), a.onBehalfOf && userName(a.onBehalfOf), a.entity, a.action, auditValue(a.before), auditValue(a.after), a.reason])]);
 
 export function downloadCsv(name: string, csv: string) {
   // BOM so Excel opens Thai text correctly.

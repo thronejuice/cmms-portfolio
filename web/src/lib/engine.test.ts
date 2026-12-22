@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ASSETS, NOW, WORK_ORDERS, seedDb } from "@/mock/data";
 import { UNKNOWN_CAUSE, authorities, availableMoves, execute, repeatOf, runSlaAlerts, type Command } from "./engine";
-import { computeSla, downtimeMin } from "./sla";
+import { todosFor } from "./todos";
+import { computeSla, downtimeMin, sortByRisk } from "./sla";
 import { computeKpi, handsOnMin } from "./kpi";
 import { csvCell } from "./csv";
 import { addMin } from "./time";
@@ -120,9 +121,68 @@ describe("acting supervisors", () => {
   });
 });
 
+describe("requests and hand-offs", () => {
+  const heard = (user: string, id: string) => db.notifications.filter((n) => n.to === user && n.woId === id).map((n) => n.title);
+  it("tells the reporter when the job is taken, reached and restored", () => {
+    const id = report(); toTesting(id); go(PROD, id, "Restored");
+    expect(heard(OP, id)).toEqual(["เครื่องกลับมาผลิตได้แล้ว", "ช่างถึงหน้างานแล้ว", "วิภา ศรีสุข รับงานของคุณแล้ว"]);
+  });
+  it("triages and assigns in one step, or not at all", () => {
+    const id = report(); const cmd = { type: "dispatch", id, priority: "P2", lead: TECH2, members: [TECH] } satisfies Command;
+    expect(() => run(SUP, { ...cmd, lead: "" })).toThrow("ช่างหลัก"); expect(wo(id)).toMatchObject({ status: "Submitted", priority: "P3" });
+    expect(() => run(PROD, cmd)).toThrow(); run(SUP, cmd); expect(wo(id)).toMatchObject({ status: "Assigned", priority: "P2", lead: TECH2, members: [TECH] }); expect(wo(id).triagedAt).toBeDefined();
+    expect(() => run(SUP, cmd)).toThrow("มีช่างรับแล้ว");
+  });
+  it("hands a job over: the supervisor reassigns and both technicians hear about it", () => {
+    const id = report(); go(TECH, id, "Acknowledged"); expect(() => run(TECH2, { type: "requestHelp", id, kind: "help", reason: "x" })).toThrow();
+    run(TECH, { type: "requestHelp", id, kind: "handover", reason: "งานไฟฟ้า" }); expect(todosFor(db, SUP, now).find((t) => t.wo.id === id)?.text).toBe("ช่างขอส่งต่องาน");
+    run(SUP, { type: "assign", id, lead: TECH2, members: [] }); expect(wo(id).help).toBeUndefined(); expect(heard(TECH, id)[0]).toContain("ส่งต่อให้"); expect(heard(TECH2, id)[0]).toBe("คุณได้รับมอบหมายงาน");
+  });
+  it("lets production release the machine without starting the repair clock", () => {
+    const id = report(); go(TECH, id, "Acknowledged"); for (const s of ["OnSite", "Diagnosing", "Repairing"] as const) go(TECH, id, s);
+    go(TECH, id, "WaitingProduction", { reason: "รอปลดแม่พิมพ์" }); expect(todosFor(db, TECH, now).some((t) => t.wo.id === id)).toBe(false);
+    expect(() => run(TECH, { type: "productionReady", id })).toThrow(); run(PROD, { type: "productionReady", id }); wait(10);
+    expect(handsOnMin(wo(id), now)).toBe(0); expect(todosFor(db, TECH, now).find((t) => t.wo.id === id)?.text).toContain("พร้อมแล้ว");
+    go(TECH, id, "Repairing"); expect(wo(id).productionReadyAt).toBeUndefined();
+  });
+  it("keeps the expected parts date only while waiting, and reminds when it is due", () => {
+    const id = report(); go(TECH, id, "Acknowledged"); go(TECH, id, "OnSite"); go(TECH, id, "Diagnosing");
+    expect(() => go(TECH, id, "WaitingParts", { reason: "ลูกปืน", partsEta: now })).toThrow("อนาคต"); go(TECH, id, "WaitingParts", { reason: "ลูกปืน", partsEta: addMin(now, 60) });
+    expect(todosFor(db, TECH, now).some((t) => t.wo.id === id)).toBe(false); wait(60); expect(todosFor(db, TECH, now).some((t) => t.wo.id === id)).toBe(true);
+    run(TECH, { type: "partsEta", id, eta: addMin(now, 30) }); go(TECH, id, "Repairing"); expect(wo(id).partsEta).toBeUndefined();
+  });
+  it("lets only the reporter ask to cancel, only before the repair starts", () => {
+    const id = report(); expect(() => run(PROD, { type: "requestCancel", id, reason: "x" })).toThrow("ผู้แจ้ง"); run(OP, { type: "requestCancel", id, reason: "แจ้งผิด" });
+    run(SUP, { type: "declineCancel", id, reason: "เครื่องเสียจริง" }); expect(heard(OP, id)[0]).toContain("ไม่ยกเลิก"); run(OP, { type: "requestCancel", id, reason: "แจ้งผิด" });
+    go(TECH, id, "Acknowledged"); go(TECH, id, "OnSite"); go(TECH, id, "Diagnosing"); expect(wo(id).cancelRequest).toBeDefined(); go(TECH, id, "Repairing");
+    expect(wo(id).cancelRequest).toBeUndefined(); expect(() => run(OP, { type: "requestCancel", id, reason: "x" })).toThrow("เริ่มซ่อมแล้ว");
+  });
+  it("corrects the machine with a reason and an audit entry", () => {
+    const id = report(); expect(() => run(OP, { type: "correctAsset", id, assetId: "a6", reason: "x" })).toThrow(); expect(() => run(SUP, { type: "correctAsset", id, assetId: "a6", reason: "" })).toThrow("เหตุผล");
+    run(SUP, { type: "correctAsset", id, assetId: "a6", reason: "เลือกผิด" }); expect(wo(id).assetId).toBe("a6"); expect(db.audit[0]).toMatchObject({ entity: id, reason: "เลือกผิด" });
+  });
+  it("sends a message to the people on the job, not to its author or a viewer's thread", () => {
+    const id = report(); go(TECH, id, "Acknowledged"); run(OP, { type: "comment", id, text: "มีควันด้วย" });
+    expect(heard(TECH, id)[0]).toContain("มีควันด้วย"); expect(heard(OP, id).some((t) => t.includes("ควัน"))).toBe(false); expect(() => run(VIEW, { type: "comment", id, text: "x" })).toThrow();
+  });
+});
+
+describe("to-do list", () => {
+  const texts = (u: string) => todosFor(db, u, now).map((t) => [t.wo.no, t.text]);
+  it("shows each role its next step in the sample data", () => {
+    expect(texts(PROD)).toEqual([["BM-202611-0011", "ยืนยันว่าเครื่องกลับมาผลิตได้"]]); expect(texts(SUP)).toEqual([["BM-202611-0014", "คัดกรองและมอบหมายช่าง"], ["BM-202611-0010", "ตรวจและปิดงาน"]]);
+    expect(texts(TECH)).toEqual([["BM-202611-0013", "ซ่อมให้เสร็จ แล้วส่งทดสอบ"], ["PM-202611-0031", "กดรับทราบงาน"]]); for (const u of [OP, ADMIN, VIEW]) expect(texts(u)).toEqual([]);
+  });
+  it("never offers people a step on their own repair", () => {
+    run(PROD, { type: "delegate", principal: PROD, deputy: TECH2, from: now, to: addMin(now, 60) }); expect(texts(TECH2).some(([no]) => no === "BM-202611-0011")).toBe(false);
+  });
+  it("ranks the watch list by how close each job is to its SLA", () => { expect(sortByRisk(db.workOrders.filter((w) => ["BM-202611-0014", "BM-202611-0013", "BM-202611-0012", "BM-202611-0011"].includes(w.no)), now).map((w) => w.no.slice(-2))).toEqual(["12", "11", "13", "14"]); });
+});
+
 describe("KPIs", () => {
   it("computes from work orders and excludes voided ones", () => {
-    const f = { days: 30 }; const k = computeKpi(db.workOrders, ASSETS, f, now); expect(k.count).toBe(WORK_ORDERS.filter((w) => w.type === "BM").length);
+    const f = { days: 30 }; const k = computeKpi(db.workOrders, ASSETS, f, now); expect(k.count).toBe(WORK_ORDERS.filter((w) => w.type === "BM" && w.reportedAt >= addMin(now, -30 * 1440)).length);
+    expect(k.count + computeKpi(db.workOrders, ASSETS, { days: 30, skip: 30 }, now).count).toBe(WORK_ORDERS.filter((w) => w.type === "BM").length);
     expect(k.daily.reduce((n, d) => n + d.breakdowns, 0)).toBe(k.count); const id = report(); go(SUP, id, "Cancelled", { reason: "x" });
     expect(computeKpi(db.workOrders, ASSETS, f, now).count).toBe(k.count);
   });

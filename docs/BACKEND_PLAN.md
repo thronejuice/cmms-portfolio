@@ -67,6 +67,8 @@ api/
 - `breakdown_reports(id, report_no, asset_id, reporter_id, detected_at, stopped_at, reported_at, machine_condition, symptom, impact_note, safety_risk, idempotency_key UNIQUE)`
 - `work_orders(id, wo_no UNIQUE, type, asset_id, report_id NULL, parent_incident_id NULL, title, priority, status, team_id, lead_user_id, sla_snapshot jsonb, sla_paused_total_sec, created_at, closed_at)`
 - เวลาสำคัญแยกคอลัมน์ ไม่ใช้ start/end คู่เดียว: `reported_at, acknowledged_at, arrived_at, diagnosis_started_at, repair_started_at, repair_completed_at, test_started_at, restored_at, production_verified_at, closed_at`
+- `work_orders` เพิ่ม `parts_eta NULL`, `production_ready_at NULL` (ล้างเมื่อออกจากสถานะรอ)
+- `work_order_comments(id, wo_id, user_id, body, created_at)` · `work_order_requests(id, wo_id, kind: help|handover|cancel, requested_by, reason, status: open|accepted|declined|withdrawn, resolved_by, resolved_at)` มีคำขอ open ได้ชนิดละ 1 รายการต่อใบ (help/handover นับรวมกัน)
 - `work_order_assignments(wo_id, user_id, role: lead|member)` · `work_order_events(wo_id, from_status, to_status, actor_id, reason, occurred_at)` **append-only**
 - `work_logs(wo_id, user_id, activity, started_at, ended_at, notes)` — แรงงานรายคน · `work_order_parts(wo_id, item_code, name, qty, unit)` (R1 บันทึกอย่างเดียว; R3 เชื่อมสต็อก)
 - `work_order_attachments(wo_id, file_id, kind: before|after|other)` · `production_verifications(wo_id, verified_by, verified_at, result, notes)`
@@ -122,7 +124,7 @@ Index ที่ต้องมี: `work_orders(status, priority)`, `work_orders
 | Auth | `POST /auth/login` · `POST /auth/logout` · `GET /me` · `POST /auth/change-password` |
 | Master | `/plants` `/areas` `/lines` `/assets` (+`/assets/{id}/history`, `/assets/by-qr/{value}`) · `/failure-*` |
 | Breakdown | `POST /breakdowns` (idempotent) · `GET /breakdowns` · `POST /breakdowns/{id}/triage` · `…/link-duplicate` |
-| Work orders | `GET/POST /work-orders` · `GET /work-orders/{id}` · `POST …/assignments` · `POST …/transitions` · `POST …/work-logs` · `POST …/parts` · `POST …/classification` · `POST …/verification` · `POST …/close` · `POST …/pause-requests` · `POST …/breach-reason` |
+| Work orders | `GET/POST /work-orders` · `GET /work-orders/{id}` · `POST …/assignments` · `POST …/transitions` · `POST …/work-logs` · `POST …/parts` · `POST …/classification` · `POST …/verification` · `POST …/close` · `POST …/pause-requests` · `POST …/breach-reason` · `POST …/dispatch` (คัดกรอง+มอบหมายใน transaction เดียว) · `GET/POST …/comments` · `POST …/requests` · `POST …/requests/{id}/resolve` · `PATCH …/parts-eta` · `POST …/production-ready` · `PATCH …/asset` · `GET /me/todos` |
 | SLA | `GET/PUT /sla/configs` · `GET/PUT /sla/escalations` |
 | Files | `POST /files` (multipart, ตรวจชนิด/ขนาด ≤10MB, ≤10 ไฟล์/ใบ) · `GET /files/{id}` (ตรวจสิทธิ์ก่อน stream/presign) |
 | Notifications | `GET /notifications?since=` (polling) · `POST /notifications/{id}/read` |

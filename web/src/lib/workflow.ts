@@ -32,7 +32,7 @@ const VOIDING: Transition[] = [
  * Moving to "Assigned" is not listed: it always goes through the `assign` command, which needs a technician.
  */
 export const TRANSITIONS: Partial<Record<WoStatus, Transition[]>> = {
-  Submitted: [{ to: "UnderTriage", roles: ["supervisor"], label: "เริ่มคัดกรอง" }, SELF_ACCEPT, ...VOIDING],
+  Submitted: [{ to: "UnderTriage", roles: ["supervisor"], label: "เริ่มคัดกรอง", secondary: true }, SELF_ACCEPT, ...VOIDING],
   UnderTriage: [
     SELF_ACCEPT,
     { to: "Rejected", roles: ["supervisor"], label: "ปฏิเสธ (ไม่ใช่งานซ่อม)", reason: "เหตุผลที่ปฏิเสธ", secondary: true },
@@ -59,6 +59,9 @@ export const TRANSITIONS: Partial<Record<WoStatus, Transition[]>> = {
   ],
   Reopened: [SELF_ACCEPT],
 };
+
+/** The reporter can ask to withdraw a report only while the supervisor may still cancel it. */
+export const isCancellable = (s: WoStatus) => !!TRANSITIONS[s]?.some((t) => t.to === "Cancelled");
 
 export const ROLE_LABEL: Record<Role, string> = {
   operator: "พนักงานผลิต", technician: "ช่างซ่อมบำรุง", supervisor: "หัวหน้าบำรุง (Maintenance Supervisor)",

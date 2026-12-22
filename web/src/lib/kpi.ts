@@ -12,12 +12,12 @@ export function handsOnMin(wo: WorkOrder, now: string) {
   return wo.events.reduce((sum, e, i) => (HANDS_ON.includes(e.status) ? sum + minsBetween(e.at, wo.events[i + 1]?.at ?? now) : sum), 0);
 }
 
-export interface KpiFilter { days: number; line?: string; assetId?: string; priority?: string }
+export interface KpiFilter { days: number; line?: string; assetId?: string; priority?: string; /** Move the window back by this many days, e.g. to compare with the period before. */ skip?: number }
 export function selectForKpi(wos: WorkOrder[], assets: Asset[], f: KpiFilter, now: string) {
-  const from = new Date(addMin(now, -f.days * 1440)).getTime();
+  const skip = f.skip ?? 0; const from = new Date(addMin(now, -(f.days + skip) * 1440)).getTime(); const to = new Date(addMin(now, -skip * 1440)).getTime();
   const inScope = assets.filter((a) => (!f.line || a.line === f.line) && (!f.assetId || a.id === f.assetId));
   const ids = new Set(inScope.map((a) => a.id));
-  return { assets: inScope, rows: wos.filter((w) => w.type === "BM" && !isVoid(w.status) && ids.has(w.assetId) && (!f.priority || w.priority === f.priority) && new Date(w.reportedAt).getTime() >= from) };
+  return { assets: inScope, rows: wos.filter((w) => w.type === "BM" && !isVoid(w.status) && ids.has(w.assetId) && (!f.priority || w.priority === f.priority) && new Date(w.reportedAt).getTime() >= from && new Date(w.reportedAt).getTime() <= to) };
 }
 
 export function computeKpi(all: WorkOrder[], assets: Asset[], f: KpiFilter, now: string) {
@@ -51,7 +51,7 @@ export function computeKpi(all: WorkOrder[], assets: Asset[], f: KpiFilter, now:
     byLine: lines.map((line) => ({ line: line.split(" ")[0], hours: +(rows.filter((w) => assetById.get(w.assetId)?.line === line).reduce((n, w) => n + downtimeMin(w, now), 0) / 60).toFixed(1) })),
     byAsset: scope.map((a) => ({ name: a.name, hours: +(rows.filter((w) => w.assetId === a.id).reduce((n, w) => n + downtimeMin(w, now), 0) / 60).toFixed(1), count: rows.filter((w) => w.assetId === a.id).length })).filter((a) => a.count).sort((a, b) => b.hours - a.hours),
     daily: Array.from({ length: f.days }, (_, i) => {
-      const day = plantDay(addMin(now, -(f.days - 1 - i) * 1440)); const mine = rows.filter((w) => plantDay(w.reportedAt) === day);
+      const day = plantDay(addMin(now, -(f.days + (f.skip ?? 0) - 1 - i) * 1440)); const mine = rows.filter((w) => plantDay(w.reportedAt) === day);
       return { date: `${+day.slice(8)}/${+day.slice(5, 7)}`, breakdowns: mine.length, downtime: Math.round(mine.reduce((n, w) => n + downtimeMin(w, now), 0)) };
     }),
   };

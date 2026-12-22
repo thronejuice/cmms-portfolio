@@ -45,18 +45,18 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       </aside>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-50 px-4 py-1.5 text-xs text-amber-900">
-          <span className="font-medium">DEMO · ข้อมูลสมมติทั้งหมด · เวลา demo {fmtDateTime(now)}</span>
+          <span className="font-medium">DEMO<span className="hidden sm:inline"> · ข้อมูลสมมติทั้งหมด · เวลา demo</span> {fmtDateTime(now)}</span>
           <span className="flex gap-1">
-            <button onClick={() => skip(15)} className="min-h-9 rounded border border-amber-300 px-2 hover:bg-amber-100">⏩ +15 นาที</button>
-            <button onClick={() => { if (window.confirm("ล้างงานที่ลองทำไว้ แล้วเริ่มข้อมูลตัวอย่างใหม่?")) reset(); }} className="min-h-9 rounded border border-amber-300 px-2 hover:bg-amber-100">เริ่มข้อมูลใหม่</button>
+            <button onClick={() => skip(15)} className="min-h-9 rounded border border-amber-300 px-2 hover:bg-amber-100">⏩ +15<span className="hidden sm:inline"> นาที</span></button>
+            <button onClick={() => { if (window.confirm("ล้างงานที่ลองทำไว้ แล้วเริ่มข้อมูลตัวอย่างใหม่?")) reset(); }} className="min-h-9 rounded border border-amber-300 px-2 hover:bg-amber-100">เริ่ม<span className="hidden sm:inline">ข้อมูล</span>ใหม่</button>
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 border-b bg-white px-4 py-2 text-sm">
-          {user.role === "technician" && <button onClick={() => act({ type: "duty", on: !onDuty })} aria-pressed={onDuty} className={clsx("min-h-11 rounded-lg border px-3", onDuty ? "border-green-600 bg-green-50 text-green-800" : "border-slate-300 text-slate-600")}>{onDuty ? "🟢 เข้ากะอยู่ · กดเพื่อออก" : "⚪ ออกกะ · กดเพื่อเข้า"}</button>}
+          {user.role === "technician" && <button onClick={() => act({ type: "duty", on: !onDuty })} aria-pressed={onDuty} className={clsx("min-h-11 rounded-lg border px-3", onDuty ? "border-green-600 bg-green-50 text-green-800" : "border-slate-300 text-slate-600")}>{onDuty ? "🟢 เข้ากะ" : "⚪ ออกกะ"}<span className="hidden sm:inline">{onDuty ? "อยู่ · กดเพื่อออก" : " · กดเพื่อเข้า"}</span></button>}
           {actingFor.length > 0 && <span className="rounded bg-violet-100 px-2 py-1 text-xs text-violet-900">รักษาการ: {actingFor.map((r) => ROLE_LABEL[r].split(" (")[0]).join(", ")}</span>}
           <Link href="/notifications" aria-label={`แจ้งเตือน ${unread} รายการที่ยังไม่อ่าน`} className="relative grid min-h-11 min-w-11 place-items-center rounded-lg hover:bg-slate-100"><Bell size={20} />{unread > 0 && <span className="absolute right-0 top-0 min-w-5 rounded-full bg-red-600 px-1 text-center text-xs font-bold text-white">{unread}</span>}</Link>
           <label className="sr-only" htmlFor="who">สลับผู้ใช้</label>
-          <select id="who" value={user.id} onChange={(e) => login(e.target.value)} className="min-h-11 min-w-0 max-w-[12rem] rounded border border-slate-300 bg-white px-2 sm:max-w-none">
+          <select id="who" value={user.id} onChange={(e) => login(e.target.value)} className="min-h-11 min-w-0 max-w-[9.5rem] rounded border border-slate-300 bg-white px-2 sm:max-w-none">
             {USERS.map((u) => <option key={u.id} value={u.id}>{u.name} · {ROLE_LABEL[u.role].split(" (")[0]}</option>)}</select>
           <button onClick={() => { logout(); router.push("/login"); }} className="min-h-11 px-2 text-blue-700">ออก</button>
         </div>
