@@ -14,6 +14,8 @@ json() { python3 -c "import json,sys; print(json.load(sys.stdin)$1)"; }
 login() { api https://localhost/api/v1/auth/login -H 'Content-Type: application/json' -d '{"employee_code":"E1001","password":"rehearsal-only"}' | json '["csrf_token"]'; }
 
 docker compose up -d --build --wait proxy
+# A server without internet access must still start.
+! docker compose logs web | grep -i 'installing' || { echo "the web app downloads packages when it starts" >&2; exit 1; }
 docker compose run --rm -T -e SEED_PASSWORD=rehearsal-only migrate migrate seed
 curl -fsSk https://localhost/login -o /dev/null -D - | grep -i '^content-security-policy'
 
