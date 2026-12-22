@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"net/mail"
 	"regexp"
 	"strings"
@@ -216,22 +215,6 @@ func check(u *repo.User, roles []string) (problems []string) {
 		problems = append(problems, "roles: ต้องมีอย่างน้อย 1 บทบาท")
 	}
 	return
-}
-
-// explain turns database refusals into errors the caller can act on.
-func explain(err error) error {
-	if errors.Is(err, repo.ErrNotFound) {
-		return ErrNotFound
-	}
-	switch repo.Constraint(err) {
-	case "users_employee_code_key":
-		return ErrCodeTaken
-	case "user_roles_role_fk":
-		return invalid("roles: ไม่รู้จักบทบาทนี้")
-	case "user_scopes_plant_fk", "user_scopes_area_fk", "user_scopes_line_fk", "user_scopes_check":
-		return invalid("scopes: โรงงาน พื้นที่ หรือไลน์ไม่ตรงกัน")
-	}
-	return err
 }
 
 func ipOf(a *Actor) string {

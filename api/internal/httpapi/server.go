@@ -18,6 +18,7 @@ import (
 
 	"github.com/thronejuice/cmms-portfolio/api/internal/authz"
 	"github.com/thronejuice/cmms-portfolio/api/internal/config"
+	"github.com/thronejuice/cmms-portfolio/api/internal/repo"
 	"github.com/thronejuice/cmms-portfolio/api/internal/service"
 )
 
@@ -49,7 +50,24 @@ func New(svc *service.Service, cfg config.Config) *fiber.App {
 	v1.Post("/auth/logout", s.signedIn, s.logout)
 	v1.Post("/auth/change-password", s.signedIn, s.changePassword)
 
-	v1.Get("/lines", s.signedIn, can(authz.OrgRead), s.lines)
+	for path, kind := range map[string]*repo.PlaceKind{"/plants": repo.Plants, "/areas": repo.Areas, "/lines": repo.Lines} {
+		v1.Get(path, s.signedIn, can(authz.OrgRead), s.listPlaces(kind))
+		v1.Post(path, s.signedIn, can(authz.MasterWrite), s.createPlace(kind))
+		v1.Patch(path+"/:id", s.signedIn, can(authz.MasterWrite), s.updatePlace(kind))
+	}
+	v1.Get("/assets", s.signedIn, can(authz.OrgRead), s.listAssets)
+	v1.Get("/assets/by-qr/:value", s.signedIn, can(authz.OrgRead), s.getAssetByQR)
+	v1.Get("/assets/:id", s.signedIn, can(authz.OrgRead), s.getAsset)
+	v1.Post("/assets", s.signedIn, can(authz.MasterWrite), s.createAsset)
+	v1.Patch("/assets/:id", s.signedIn, can(authz.MasterWrite), s.updateAsset)
+	v1.Get("/taxonomy", s.signedIn, can(authz.OrgRead), s.listTerms)
+	v1.Post("/taxonomy", s.signedIn, can(authz.MasterWrite), s.createTerm)
+	v1.Patch("/taxonomy/:id", s.signedIn, can(authz.MasterWrite), s.updateTerm)
+	v1.Get("/sla/versions", s.signedIn, can(authz.SLARead), s.listSLA)
+	v1.Get("/sla/effective", s.signedIn, can(authz.SLARead), s.effectiveSLA)
+	v1.Post("/sla/versions", s.signedIn, can(authz.SLAWrite), s.createSLA)
+	v1.Delete("/sla/versions/:id", s.signedIn, can(authz.SLAWrite), s.cancelSLA)
+
 	v1.Get("/audit-logs", s.signedIn, can(authz.AuditRead), s.auditLogs)
 	v1.Get("/users", s.signedIn, can(authz.UserAdmin), s.listUsers)
 	v1.Post("/users", s.signedIn, can(authz.UserAdmin), s.createUser)

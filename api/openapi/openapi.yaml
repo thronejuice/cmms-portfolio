@@ -72,22 +72,306 @@ paths:
       responses:
         "200": { $ref: "#/components/responses/Me" }
         "401": { $ref: "#/components/responses/Error" }
+  /api/v1/plants:
+    get:
+      operationId: listPlants
+      tags: [organization]
+      description: "Those within the caller's scope."
+      parameters:
+        - { $ref: "#/components/parameters/IncludeInactive" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Place" } } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createPlant
+      tags: [organization]
+      description: "The creator is given access to the new plant."
+      parameters:
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [code, name], properties: { code: { type: string, description: "A-Z and 0-9, up to 8. Cannot be changed later" }, name: { type: string } } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Place" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/plants/{id}:
+    patch:
+      operationId: updatePlant
+      tags: [organization]
+      description: "Refused with in_use while anything active is still inside."
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlacePatch" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Place" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/areas:
+    get:
+      operationId: listAreas
+      tags: [organization]
+      description: "Those within the caller's scope."
+      parameters:
+        - { $ref: "#/components/parameters/IncludeInactive" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Place" } } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createArea
+      tags: [organization]
+      parameters:
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [code, name, plant_id], properties: { plant_id: { type: string, format: uuid }, code: { type: string, description: "A-Z and 0-9, up to 8. Cannot be changed later" }, name: { type: string } } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Place" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/areas/{id}:
+    patch:
+      operationId: updateArea
+      tags: [organization]
+      description: "Refused with in_use while anything active is still inside."
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlacePatch" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Place" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
   /api/v1/lines:
     get:
       operationId: listLines
       tags: [organization]
-      description: Active production lines within the caller's scope.
+      description: "Those within the caller's scope."
+      parameters:
+        - { $ref: "#/components/parameters/IncludeInactive" }
       responses:
-        "200":
-          description: Lines
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [items]
-                properties: { items: { type: array, items: { $ref: "#/components/schemas/Line" } } }
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Place" } } } } } } }
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createLine
+      tags: [organization]
+      parameters:
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [code, name, area_id], properties: { area_id: { type: string, format: uuid }, code: { type: string, description: "A-Z and 0-9, up to 8. Cannot be changed later" }, name: { type: string } } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Place" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/lines/{id}:
+    patch:
+      operationId: updateLine
+      tags: [organization]
+      description: "Refused with in_use while anything active is still inside."
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/PlacePatch" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Place" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/assets:
+    get:
+      operationId: listAssets
+      tags: [assets]
+      description: "Machines within the caller's scope."
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+        - { $ref: "#/components/parameters/IncludeInactive" }
+        - { name: q, in: query, description: "Part of the code, name, maker, model or serial number", schema: { type: string } }
+        - { name: line_id, in: query, schema: { type: string, format: uuid } }
+        - { name: criticality, in: query, schema: { type: string, enum: [A, B, C] } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/PageInfo" }, { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Asset" } } } }] } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAsset
+      tags: [assets]
+      description: "The machine code plant-area-line-number and the QR value are generated."
+      parameters:
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { allOf: [{ $ref: "#/components/schemas/AssetInput" }, { type: object, required: [line_id, name, criticality] }] } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Asset" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/assets/{id}:
+    get:
+      operationId: getAsset
+      tags: [assets]
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Asset" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateAsset
+      tags: [assets]
+      description: "Moving a machine to another line keeps its code and QR value."
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AssetInput" } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Asset" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/assets/by-qr/{value}:
+    get:
+      operationId: getAssetByQr
+      tags: [assets]
+      description: "A machine outside the caller's scope is reported as not found."
+      parameters:
+        - { name: value, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/Asset" } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/taxonomy:
+    get:
+      operationId: listTerms
+      tags: [taxonomy]
+      description: "Choices for failure category, root cause, repair action and SLA breach reason."
+      parameters:
+        - { $ref: "#/components/parameters/IncludeInactive" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/Term" } } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createTerm
+      tags: [taxonomy]
+      parameters:
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [kind, name], properties: { kind: { $ref: "#/components/schemas/TermKind" }, name: { type: string }, sort_order: { type: integer } } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/Term" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/taxonomy/{id}:
+    patch:
+      operationId: updateTerm
+      tags: [taxonomy]
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, properties: { name: { type: string }, sort_order: { type: integer }, is_active: { type: boolean } } } } } }
+      responses:
+        "200": { description: Updated, content: { application/json: { schema: { $ref: "#/components/schemas/Term" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/sla/versions:
+    get:
+      operationId: listSlaVersions
+      tags: [sla]
+      description: "Shared versions and those of plants in scope, newest first."
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/SlaVersion" } } } } } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createSlaVersion
+      tags: [sla]
+      description: "Versions are never edited. Leave out effective_from to start now, and plant_id to cover every plant without its own version."
+      parameters:
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [targets], properties: { plant_id: { type: string, format: uuid, nullable: true }, effective_from: { type: string, format: date-time, nullable: true }, targets: { type: array, minItems: 4, maxItems: 4, items: { $ref: "#/components/schemas/SlaTarget" } } } } } } }
+      responses:
+        "201": { description: Created, content: { application/json: { schema: { $ref: "#/components/schemas/SlaVersion" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/sla/versions/{id}:
+    delete:
+      operationId: cancelSlaVersion
+      tags: [sla]
+      description: "Only while it has not started."
+      parameters:
+        - { $ref: "#/components/parameters/Id" }
+        - { $ref: "#/components/parameters/Csrf" }
+      responses:
+        "204": { description: Cancelled }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /api/v1/sla/effective:
+    get:
+      operationId: getEffectiveSla
+      tags: [sla]
+      description: "The version in force at a plant now."
+      parameters:
+        - { name: plant_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/SlaVersion" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /api/v1/users:
     get:
       operationId: listUsers
@@ -212,6 +496,7 @@ components:
   parameters:
     Csrf: { name: X-CSRF-Token, in: header, required: true, schema: { type: string } }
     Id: { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    IncludeInactive: { name: include_inactive, in: query, schema: { type: boolean, default: false } }
     Page: { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
     PageSize: { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
   responses:
@@ -264,18 +549,94 @@ components:
         must_change_password: { type: boolean }
         roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
         scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
-    Line:
+    Place:
       type: object
       additionalProperties: false
-      required: [id, code, name, area_id, area_code, plant_id, plant_code]
+      description: "A plant, area or line with the places around it. The area is null for a plant."
+      required: [id, code, name, is_active, plant_id, plant_code, area_id, area_code]
       properties:
         id: { type: string, format: uuid }
         code: { type: string }
         name: { type: string }
+        is_active: { type: boolean }
+        plant_id: { type: string, format: uuid }
+        plant_code: { type: string }
+        area_id: { type: string, format: uuid, nullable: true }
+        area_code: { type: string, nullable: true }
+    PlacePatch:
+      type: object
+      additionalProperties: false
+      properties:
+        name: { type: string }
+        is_active: { type: boolean }
+    Asset:
+      type: object
+      additionalProperties: false
+      required: [id, asset_code, qr_value, name, criticality, manufacturer, model, serial_no, installed_on, is_active, line_id, line_code, line_name, area_id, area_code, plant_id, plant_code]
+      properties:
+        id: { type: string, format: uuid }
+        asset_code: { type: string }
+        qr_value: { type: string, description: Content of the QR label }
+        name: { type: string }
+        criticality: { type: string, enum: [A, B, C] }
+        manufacturer: { type: string }
+        model: { type: string }
+        serial_no: { type: string }
+        installed_on: { type: string, format: date, nullable: true }
+        is_active: { type: boolean }
+        line_id: { type: string, format: uuid }
+        line_code: { type: string }
+        line_name: { type: string }
         area_id: { type: string, format: uuid }
         area_code: { type: string }
         plant_id: { type: string, format: uuid }
         plant_code: { type: string }
+    AssetInput:
+      type: object
+      additionalProperties: false
+      properties:
+        line_id: { type: string, format: uuid }
+        name: { type: string }
+        criticality: { type: string, enum: [A, B, C] }
+        manufacturer: { type: string }
+        model: { type: string }
+        serial_no: { type: string }
+        installed_on: { type: string, description: "YYYY-MM-DD, or an empty string to clear it" }
+        is_active: { type: boolean, description: Ignored when creating }
+    TermKind: { type: string, enum: [failure_category, root_cause, repair_action, sla_breach_reason] }
+    Term:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, sort_order, is_active]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { $ref: "#/components/schemas/TermKind" }
+        name: { type: string }
+        sort_order: { type: integer }
+        is_active: { type: boolean }
+    SlaTarget:
+      type: object
+      additionalProperties: false
+      required: [priority, response_minutes, arrival_minutes, restoration_minutes, warning_percent, escalation_percent, breach_role]
+      properties:
+        priority: { type: string, enum: [P1, P2, P3, P4] }
+        response_minutes: { type: integer }
+        arrival_minutes: { type: integer }
+        restoration_minutes: { type: integer }
+        warning_percent: { type: integer }
+        escalation_percent: { type: integer }
+        breach_role: { type: string, enum: [supervisor, manager], description: Who is told when a target is missed }
+    SlaVersion:
+      type: object
+      additionalProperties: false
+      required: [id, plant_id, effective_from, effective_until, created_by_name, targets]
+      properties:
+        id: { type: string, format: uuid }
+        plant_id: { type: string, format: uuid, nullable: true }
+        effective_from: { type: string, format: date-time }
+        effective_until: { type: string, format: date-time, nullable: true }
+        created_by_name: { type: string, nullable: true }
+        targets: { type: array, items: { $ref: "#/components/schemas/SlaTarget" } }
     AuditLog:
       type: object
       additionalProperties: false

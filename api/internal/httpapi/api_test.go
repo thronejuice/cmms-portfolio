@@ -178,7 +178,7 @@ func TestEveryRouteIsInTheContract(t *testing.T) {
 		if r.Method == "HEAD" {
 			continue
 		}
-		have[r.Method+" "+strings.ReplaceAll(r.Path, ":id", "{id}")] = true
+		have[r.Method+" "+strings.NewReplacer(":id", "{id}", ":value", "{value}").Replace(r.Path)] = true
 	}
 	for path, item := range doc.Paths.Map() {
 		for method := range item.Operations() {
@@ -295,7 +295,27 @@ func TestPermissionsByRole(t *testing.T) {
 		allowed      []string
 	}{
 		{"GET", "/api/v1/me", nil, all},
+		{"GET", "/api/v1/plants", nil, all},
+		{"POST", "/api/v1/plants", M{}, []string{"admin"}},
+		{"PATCH", "/api/v1/plants/" + nobody, M{}, []string{"admin"}},
+		{"GET", "/api/v1/areas", nil, all},
+		{"POST", "/api/v1/areas", M{}, []string{"admin"}},
+		{"PATCH", "/api/v1/areas/" + nobody, M{}, []string{"admin"}},
 		{"GET", "/api/v1/lines", nil, all},
+		{"POST", "/api/v1/lines", M{}, []string{"admin"}},
+		{"PATCH", "/api/v1/lines/" + nobody, M{}, []string{"admin"}},
+		{"GET", "/api/v1/assets", nil, all},
+		{"GET", "/api/v1/assets/" + nobody, nil, all},
+		{"GET", "/api/v1/assets/by-qr/x", nil, all},
+		{"POST", "/api/v1/assets", M{}, []string{"admin"}},
+		{"PATCH", "/api/v1/assets/" + nobody, M{}, []string{"admin"}},
+		{"GET", "/api/v1/taxonomy", nil, all},
+		{"POST", "/api/v1/taxonomy", M{}, []string{"admin"}},
+		{"PATCH", "/api/v1/taxonomy/" + nobody, M{}, []string{"admin"}},
+		{"GET", "/api/v1/sla/versions", nil, []string{"admin", "manager", "supervisor"}},
+		{"GET", "/api/v1/sla/effective?plant_id=" + nobody, nil, []string{"admin", "manager", "supervisor"}},
+		{"POST", "/api/v1/sla/versions", M{}, []string{"admin"}},
+		{"DELETE", "/api/v1/sla/versions/" + nobody, nil, []string{"admin"}},
 		{"GET", "/api/v1/audit-logs", nil, []string{"admin", "manager", "viewer"}},
 		{"GET", "/api/v1/users", nil, []string{"admin"}},
 		{"POST", "/api/v1/users", M{}, []string{"admin"}},
@@ -303,6 +323,16 @@ func TestPermissionsByRole(t *testing.T) {
 		{"POST", "/api/v1/users/" + nobody + "/reset-password", nil, []string{"admin"}},
 	}
 	codes := map[string]string{"operator": "E1001", "technician": "M2001", "supervisor": "M3001", "manager": "M4001", "prod_supervisor": "P3001", "admin": "A0001", "viewer": "Q5001"}
+	covered := map[string]bool{}
+	for _, r := range routes {
+		path, _, _ := strings.Cut(r.path, "?")
+		covered[r.method+" "+strings.NewReplacer(nobody, ":id", "by-qr/x", "by-qr/:value").Replace(path)] = true
+	}
+	for _, r := range e.app.GetRoutes(true) {
+		if key := r.Method + " " + r.Path; strings.HasPrefix(r.Path, "/api/") && !strings.Contains(r.Path, "/auth/") && r.Method != "HEAD" && !covered[key] {
+			t.Errorf("no permission test for %s", key)
+		}
+	}
 	for _, r := range routes {
 		e.anon().want(401, "unauthenticated", r.method, r.path, r.in)
 	}
