@@ -51,7 +51,7 @@ func run(args []string) error {
 	defer store.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	svc := service.New(store, time.Hour)
+	svc := service.New(store, nil, time.Hour)
 	if args[0] == "seed" {
 		added, err := seed.Demo(ctx, store, svc, os.Getenv("SEED_PASSWORD"))
 		if err == nil {

@@ -12,6 +12,11 @@ const (
 	MasterWrite Permission = "master.write"
 	SLARead     Permission = "sla.read"
 	SLAWrite    Permission = "sla.write"
+
+	BreakdownCreate Permission = "breakdown.create"
+	BreakdownTriage Permission = "breakdown.triage"
+	WorkOrderRead   Permission = "wo.read"
+	DutySelf        Permission = "duty.self"
 )
 
 // Scope is one part of the organization a user may see. A nil area or line means all of them.

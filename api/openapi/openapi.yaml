@@ -372,6 +372,217 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /api/v1/breakdowns:
+    post:
+      operationId: reportBreakdown
+      tags: [work-orders]
+      description: Opens a breakdown job. Repeating the call with the same key returns the first job with 200, so a client that lost its connection can safely retry.
+      parameters:
+        - { $ref: "#/components/parameters/Csrf" }
+        - { name: Idempotency-Key, in: header, required: true, description: "A new UUID for each report, kept for its retries", schema: { type: string, format: uuid } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/BreakdownInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "201": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders:
+    get:
+      operationId: listWorkOrders
+      tags: [work-orders]
+      description: Jobs on the lines the person may see, newest first.
+      parameters:
+        - { name: q, in: query, description: "Part of the number, symptom, machine code or machine name", schema: { type: string } }
+        - { name: status, in: query, description: "Statuses separated by commas. `open` stands for every status before the machine is back", schema: { type: string } }
+        - { name: priority, in: query, schema: { $ref: "#/components/schemas/Priority" } }
+        - { name: asset_id, in: query, schema: { type: string, format: uuid } }
+        - { name: line_id, in: query, schema: { type: string, format: uuid } }
+        - { name: mine, in: query, description: Only the jobs this person reported, schema: { type: boolean, default: false } }
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/PageSize" }
+      responses:
+        "200":
+          description: One page of jobs
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageInfo"
+                  - { type: object, required: [items], properties: { items: { type: array, items: { $ref: "#/components/schemas/WorkOrder" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}:
+    get:
+      operationId: getWorkOrder
+      tags: [work-orders]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/triage:
+    post:
+      operationId: triageWorkOrder
+      tags: [work-orders]
+      description: "Sets the priority and the effect on production. The SLA of the new priority counts from the original times."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/TriageInput" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/transitions:
+    post:
+      operationId: changeStatus
+      tags: [work-orders]
+      description: "Starts triage, or ends the report as rejected, cancelled or duplicate. The later steps of a repair are not available yet."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/StatusChange" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/request-cancel:
+    post:
+      operationId: requestCancel
+      tags: [work-orders]
+      description: "The reporter asks to withdraw the report. Possible until the repair starts."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Reason" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/decline-cancel:
+    post:
+      operationId: declineCancel
+      tags: [work-orders]
+      description: "The supervisor keeps the job open. Cancelling it accepts the request instead."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/Reason" } } } }
+      responses:
+        "200": { $ref: "#/components/responses/WorkOrder" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/work-orders/{id}/attachments:
+    post:
+      operationId: addAttachment
+      tags: [work-orders]
+      description: "Adds a JPG, PNG or WebP picture of up to 10 MB, 10 per job. The same picture is kept once, so retrying is safe."
+      parameters: [{ $ref: "#/components/parameters/Id" }, { $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties: { file: { type: string, format: binary }, kind: { type: string, enum: [before, after, other], default: before } }
+      responses:
+        "201": { description: Added, content: { application/json: { schema: { $ref: "#/components/schemas/Attachment" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+  /api/v1/attachments/{id}:
+    get:
+      operationId: getAttachment
+      tags: [work-orders]
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: The picture
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      tags: [notifications]
+      description: The person's own notifications, newest first. Poll it about every 30 seconds.
+      parameters: [{ $ref: "#/components/parameters/Page" }, { $ref: "#/components/parameters/PageSize" }]
+      responses:
+        "200":
+          description: One page of notifications
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/PageInfo"
+                  - { type: object, required: [items, unread], properties: { unread: { type: integer }, items: { type: array, items: { $ref: "#/components/schemas/Notification" } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+  /api/v1/notifications/read:
+    post:
+      operationId: markNotificationsRead
+      tags: [notifications]
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, properties: { id: { type: string, format: uuid, description: Leave out to mark all of them } } }
+      responses:
+        "204": { description: Marked }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+  /api/v1/me/duty:
+    put:
+      operationId: setDuty
+      tags: [notifications]
+      description: A technician starts or ends a shift. Urgent jobs are announced to technicians on duty.
+      parameters: [{ $ref: "#/components/parameters/Csrf" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, additionalProperties: false, required: [on_duty], properties: { on_duty: { type: boolean } } }
+      responses:
+        "204": { description: Saved }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
   /api/v1/users:
     get:
       operationId: listUsers
@@ -502,6 +713,7 @@ components:
   responses:
     Status: { description: OK, content: { application/json: { schema: { type: object, required: [status], properties: { status: { type: string } } } } } }
     Me: { description: The signed-in person, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+    WorkOrder: { description: The job as it is now, content: { application/json: { schema: { $ref: "#/components/schemas/WorkOrderDetail" } } } }
     Error: { description: Refused, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   schemas:
     Error:
@@ -526,7 +738,7 @@ components:
     Me:
       type: object
       additionalProperties: false
-      required: [id, employee_code, name, must_change_password, roles, permissions, scopes, csrf_token]
+      required: [id, employee_code, name, must_change_password, roles, permissions, scopes, on_duty, csrf_token]
       properties:
         id: { type: string, format: uuid }
         employee_code: { type: string }
@@ -535,6 +747,7 @@ components:
         roles: { type: array, items: { $ref: "#/components/schemas/Role" } }
         permissions: { type: array, items: { type: string } }
         scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+        on_duty: { type: boolean, description: A technician whose shift is running }
         csrf_token: { type: string }
     User:
       type: object
@@ -637,6 +850,129 @@ components:
         effective_until: { type: string, format: date-time, nullable: true }
         created_by_name: { type: string, nullable: true }
         targets: { type: array, items: { $ref: "#/components/schemas/SlaTarget" } }
+    Priority: { type: string, enum: [P1, P2, P3, P4] }
+    MachineCondition: { type: string, enum: [stopped, abnormal, degraded] }
+    WorkOrderStatus:
+      type: string
+      enum: [Submitted, UnderTriage, Rejected, Cancelled, Duplicate, Assigned, Acknowledged, OnSite, Diagnosing, Repairing, WaitingParts, WaitingProduction, Testing, Restored, Closed, Reopened]
+    Reason:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }
+    BreakdownInput:
+      type: object
+      additionalProperties: false
+      required: [asset_id, symptom, machine_condition]
+      properties:
+        asset_id: { type: string, format: uuid }
+        symptom: { type: string, minLength: 1, maxLength: 500 }
+        machine_condition: { $ref: "#/components/schemas/MachineCondition" }
+        safety_risk: { type: boolean, default: false }
+        happened_at: { type: string, format: date-time, description: When the machine stopped or the fault was noticed. Now if left out }
+        impact_note: { type: string, maxLength: 500, nullable: true }
+        affected_qty: { type: integer, minimum: 0, nullable: true }
+        previous_id: { type: string, format: uuid, nullable: true, description: The closed job of the same machine that this one follows }
+    TriageInput:
+      type: object
+      additionalProperties: false
+      required: [priority]
+      properties:
+        priority: { $ref: "#/components/schemas/Priority" }
+        impact_note: { type: string, maxLength: 500, nullable: true }
+        affected_qty: { type: integer, minimum: 0, nullable: true }
+    StatusChange:
+      type: object
+      additionalProperties: false
+      required: [to]
+      properties:
+        to: { type: string, enum: [UnderTriage, Rejected, Cancelled, Duplicate] }
+        reason: { type: string, maxLength: 500, description: Required for Rejected and Cancelled }
+        duplicate_of_id: { type: string, format: uuid, nullable: true, description: Required for Duplicate }
+    WorkOrder:
+      type: object
+      required: [id, no, type, status, priority, symptom, machine_condition, safety_risk, impact_note, affected_qty, detected_at, reported_at, triaged_at, stopped_since, reporter_id, reporter_name, asset_id, asset_code, asset_name, line_id, line_code, duplicate_of_id, duplicate_of_no, previous_id, previous_no]
+      properties:
+        id: { type: string, format: uuid }
+        no: { type: string, example: BM-202607-0001 }
+        type: { type: string, enum: [BM, PM, Corrective, Inspection] }
+        status: { $ref: "#/components/schemas/WorkOrderStatus" }
+        priority: { $ref: "#/components/schemas/Priority" }
+        symptom: { type: string }
+        machine_condition: { $ref: "#/components/schemas/MachineCondition" }
+        safety_risk: { type: boolean }
+        impact_note: { type: string, nullable: true }
+        affected_qty: { type: integer, nullable: true }
+        detected_at: { type: string, format: date-time }
+        reported_at: { type: string, format: date-time }
+        triaged_at: { type: string, format: date-time, nullable: true }
+        stopped_since: { type: string, format: date-time, nullable: true, description: Set while the machine is down }
+        reporter_id: { type: string, format: uuid }
+        reporter_name: { type: string }
+        asset_id: { type: string, format: uuid }
+        asset_code: { type: string }
+        asset_name: { type: string }
+        line_id: { type: string, format: uuid }
+        line_code: { type: string }
+        duplicate_of_id: { type: string, format: uuid, nullable: true }
+        duplicate_of_no: { type: string, nullable: true }
+        previous_id: { type: string, format: uuid, nullable: true }
+        previous_no: { type: string, nullable: true }
+    WorkOrderDetail:
+      allOf:
+        - $ref: "#/components/schemas/WorkOrder"
+        - type: object
+          required: [sla_target, events, attachments, cancel_request]
+          properties:
+            sla_target: { $ref: "#/components/schemas/SlaTarget" }
+            events: { type: array, items: { $ref: "#/components/schemas/WorkOrderEvent" } }
+            attachments: { type: array, items: { $ref: "#/components/schemas/Attachment" } }
+            cancel_request: { nullable: true, allOf: [{ $ref: "#/components/schemas/WorkOrderRequest" }] }
+    WorkOrderEvent:
+      type: object
+      additionalProperties: false
+      required: [at, status, actor_name, note]
+      properties:
+        at: { type: string, format: date-time }
+        status: { $ref: "#/components/schemas/WorkOrderStatus" }
+        actor_name: { type: string }
+        note: { type: string, nullable: true }
+    WorkOrderRequest:
+      type: object
+      additionalProperties: false
+      required: [id, kind, requested_by, requested_by_name, reason, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [cancel, help, handover] }
+        requested_by: { type: string, format: uuid }
+        requested_by_name: { type: string }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+    Attachment:
+      type: object
+      additionalProperties: false
+      required: [id, kind, name, mime, size, uploaded_by_name, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [before, after, other] }
+        name: { type: string }
+        mime: { type: string }
+        size: { type: integer }
+        uploaded_by_name: { type: string }
+        created_at: { type: string, format: date-time }
+    Notification:
+      type: object
+      additionalProperties: false
+      required: [id, wo_id, title, body, level, created_at, read_at]
+      properties:
+        id: { type: string, format: uuid }
+        wo_id: { type: string, format: uuid }
+        title: { type: string }
+        body: { type: string }
+        level: { type: string, enum: [info, warning, critical] }
+        created_at: { type: string, format: date-time }
+        read_at: { type: string, format: date-time, nullable: true }
     AuditLog:
       type: object
       additionalProperties: false

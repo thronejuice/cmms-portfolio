@@ -47,6 +47,7 @@ type AuditLog struct {
 	ID         int64     `gorm:"->"`
 	At         time.Time `gorm:"->"`
 	ActorID    *uuid.UUID
+	LineID     *uuid.UUID
 	EntityType string
 	EntityID   string
 	Action     string
@@ -288,8 +289,10 @@ type AuditFilter struct {
 	From, To             *time.Time // From is inclusive, To is exclusive
 }
 
-func (s *Store) ListAudit(ctx context.Context, f AuditFilter, limit, offset int) (logs []AuditLog, total int64, err error) {
-	db := s.db.WithContext(ctx).Table("audit_logs")
+func (s *Store) ListAudit(ctx context.Context, scopes authz.Scopes, f AuditFilter, limit, offset int) (logs []AuditLog, total int64, err error) {
+	db := s.db.WithContext(ctx).Table("audit_logs").Joins("LEFT JOIN production_lines l ON l.id = audit_logs.line_id LEFT JOIN areas a ON a.id = l.area_id")
+	where, args := scopes.LineFilter()
+	db = db.Where("(audit_logs.line_id IS NULL OR "+where+")", args...)
 	if f.EntityType != "" {
 		db = db.Where("entity_type = ?", f.EntityType)
 	}

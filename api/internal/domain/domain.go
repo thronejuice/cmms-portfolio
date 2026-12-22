@@ -1,0 +1,86 @@
+// Package domain holds the business rules, without HTTP or a database.
+package domain
+
+import (
+	_ "embed"
+	"encoding/json"
+	"slices"
+)
+
+type Status string
+
+const (
+	Submitted   Status = "Submitted"
+	UnderTriage Status = "UnderTriage"
+	Rejected    Status = "Rejected"
+	Cancelled   Status = "Cancelled"
+	Duplicate   Status = "Duplicate"
+	Restored    Status = "Restored"
+	Closed      Status = "Closed"
+)
+
+// Transition is one allowed step, the roles that may take it, and whether they must say why.
+type Transition struct {
+	To     Status   `json:"to"`
+	Roles  []string `json:"roles"`
+	Reason bool     `json:"reason"`
+}
+
+// workflow.json is the agreed workflow. A test in the web app checks that its copy is the same.
+//
+//go:embed workflow.json
+var workflowJSON []byte
+
+var workflow = func() (w struct {
+	Void        []Status                `json:"void"`
+	Unowned     []Status                `json:"unowned"`
+	Transitions map[Status][]Transition `json:"transitions"`
+}) {
+	if err := json.Unmarshal(workflowJSON, &w); err != nil {
+		panic(err)
+	}
+	return
+}()
+
+func FindTransition(from, to Status) (Transition, bool) {
+	for _, t := range workflow.Transitions[from] {
+		if t.To == to {
+			return t, true
+		}
+	}
+	return Transition{}, false
+}
+
+// IsVoid means it never became a repair job, so SLA and KPIs leave it out.
+func (s Status) IsVoid() bool { return slices.Contains(workflow.Void, s) }
+
+// IsUnowned means the job is waiting for somebody to take it.
+func (s Status) IsUnowned() bool { return slices.Contains(workflow.Unowned, s) }
+
+// IsActive means the machine has not been handed back yet.
+func (s Status) IsActive() bool { return !s.IsVoid() && s != Restored && s != Closed }
+
+// IsEnded means the record is final.
+func (s Status) IsEnded() bool { return s.IsVoid() || s == Closed }
+
+// IsCancellable tells the reporter whether asking to withdraw the report still makes sense.
+func (s Status) IsCancellable() bool { _, ok := FindTransition(s, Cancelled); return ok }
+
+// ActiveStatuses lists every status for which IsActive is true.
+func ActiveStatuses() (list []Status) {
+	for s := range workflow.Transitions {
+		if s.IsActive() {
+			list = append(list, s)
+		}
+	}
+	slices.Sort(list)
+	return
+}
+
+// FirstPriority is what a report gets until a supervisor reviews it.
+func FirstPriority(safetyRisk bool) string {
+	if safetyRisk {
+		return "P1"
+	}
+	return "P3"
+}
