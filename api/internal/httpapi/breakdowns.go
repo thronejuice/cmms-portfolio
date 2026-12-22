@@ -42,6 +42,9 @@ func (s *server) listWorkOrders(c *fiber.Ctx) error {
 	if f.LineID, err = queryID(c, "line_id"); err != nil {
 		return err
 	}
+	if f.CrewID, err = queryID(c, "technician_id"); err != nil {
+		return err
+	}
 	if c.QueryBool("mine") {
 		id := actor(c).User.ID
 		f.ReporterID = &id
@@ -62,6 +65,9 @@ func (s *server) listWorkOrders(c *fiber.Ctx) error {
 	list, total, err := s.svc.WorkOrders(c.UserContext(), actor(c), f, size, (n-1)*size)
 	if err != nil {
 		return err
+	}
+	for i, j := range list {
+		list[i].SLA, list[i].Crew, list[i].WorkerIDs, list[i].Downtimes = filled(j.SLA), filled(j.Crew), filled(j.WorkerIDs), filled(j.Downtimes)
 	}
 	return paged(c, list, total, n, size)
 }

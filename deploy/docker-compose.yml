@@ -1,0 +1,79 @@
+# A real installation on one server. See docs/DEPLOY.md. Settings come from deploy/.env.
+name: cmms
+x-service: &service
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+x-api: &api
+  build: ../api
+  image: cmms-api
+  environment: &api-env
+    DATABASE_URL: postgres://cmms:${POSTGRES_PASSWORD:?set it in deploy/.env}@postgres:5432/cmms?sslmode=disable
+
+services:
+  proxy:
+    <<: *service
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set it in deploy/.env}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "caddy:/data"]
+    networks:
+      # The API trusts this one address to say where a request came from.
+      default: { ipv4_address: 172.30.77.10 }
+    depends_on:
+      web: { condition: service_healthy }
+
+  web:
+    <<: *service
+    build:
+      context: ../web
+      args: { NEXT_PUBLIC_API_MODE: http, API_URL: "http://api:8080" }
+    image: cmms-web
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 5s
+      retries: 10
+
+  api:
+    <<: [*service, *api]
+    environment:
+      <<: *api-env
+      TRUSTED_PROXIES: 172.30.77.10
+    volumes: ["files:/data/files"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      retries: 10
+
+  migrate:
+    <<: *api
+    command: ["migrate", "up"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    <<: *service
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cmms
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: cmms
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cmms -h 127.0.0.1"]
+      interval: 2s
+      retries: 15
+
+networks:
+  default:
+    ipam: { config: [{ subnet: 172.30.77.0/24 }] }
+
+volumes:
+  pgdata:
+  files:
+  caddy:

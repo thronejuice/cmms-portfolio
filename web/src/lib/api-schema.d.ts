@@ -849,6 +849,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/technicians": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Technicians on the lines the person may see, those on duty with the least work first. Not for operators and technicians, unless they stand in for somebody. */
+        get: operations["listWorkforce"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/actings": {
         parameters: {
             query?: never;
@@ -1379,6 +1396,16 @@ export interface components {
         JobRisk: components["schemas"]["WorkOrder"] & {
             sla: components["schemas"]["SlaMeter"][];
         };
+        WorkOrderRow: components["schemas"]["WorkOrder"] & {
+            sla: components["schemas"]["SlaMeter"][];
+            crew: components["schemas"]["CrewMember"][];
+            /** @description Everyone with labour recorded on the job */
+            worker_ids: string[];
+            downtimes: components["schemas"]["Period"][];
+            cancel_request: components["schemas"]["WorkOrderRequest"] | null;
+            help_request: components["schemas"]["WorkOrderRequest"] | null;
+            pause_request: components["schemas"]["WorkOrderRequest"] | null;
+        };
         WorkOrderDetail: components["schemas"]["WorkOrder"] & {
             sla_target: components["schemas"]["SlaTarget"];
             sla: components["schemas"]["SlaMeter"][];
@@ -1393,6 +1420,12 @@ export interface components {
             sla_pauses: components["schemas"]["SlaPause"][];
             pause_request: components["schemas"]["WorkOrderRequest"] | null;
             help_request: components["schemas"]["WorkOrderRequest"] | null;
+            /** @description Reports closed as copies of this job */
+            duplicates: {
+                /** Format: uuid */
+                id: string;
+                no: string;
+            }[];
         };
         WorkOrderEvent: {
             /** Format: date-time */
@@ -1509,6 +1542,7 @@ export interface components {
             name: string;
             on_duty: boolean;
             open_jobs: number;
+            scopes: components["schemas"]["Scope"][];
         };
         Person: {
             /** Format: uuid */
@@ -1531,6 +1565,7 @@ export interface components {
             ends_at: string;
             /** Format: date-time */
             cancelled_at: string | null;
+            created_by_name: string;
         };
         ActingInput: {
             /**
@@ -1617,6 +1652,8 @@ export interface components {
             on_behalf_of_name: string | null;
             entity_type: string;
             entity_id: string;
+            /** @description The job number, machine code or name behind the ID */
+            entity_name: string | null;
             action: string;
             before: Record<string, never> | null;
             after: Record<string, never> | null;
@@ -2500,6 +2537,8 @@ export interface operations {
                 priority?: components["schemas"]["Priority"];
                 asset_id?: string;
                 line_id?: string;
+                /** @description Only the jobs this technician works on */
+                technician_id?: string;
                 /** @description Only the jobs this person works on */
                 assigned?: boolean;
                 /** @description Only the jobs this person reported */
@@ -2520,7 +2559,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PageInfo"] & {
-                        items: components["schemas"]["WorkOrder"][];
+                        items: components["schemas"]["WorkOrderRow"][];
                     };
                 };
             };
@@ -3281,6 +3320,30 @@ export interface operations {
             401: components["responses"]["Error"];
             403: components["responses"]["Error"];
             415: components["responses"]["Error"];
+        };
+    };
+    listWorkforce: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Technicians */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Technician"][];
+                    };
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
         };
     };
     listActings: {

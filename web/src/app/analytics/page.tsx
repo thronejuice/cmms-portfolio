@@ -3,8 +3,11 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useApp } from "@/components/AppProvider";
 import { Btn, Card, PageHeader, Pick, RankBars, Stat } from "@/components/ui";
-import { ASSETS, LINES } from "@/mock/data";
-import { computeKpi } from "@/lib/kpi";
+import { ASSETS, LINES } from "@/lib/directory";
+import { api } from "@/lib/api";
+import { reportFile } from "@/lib/http";
+import { HTTP } from "@/lib/mode";
+import { useLoad } from "@/lib/useLoad";
 import { downloadCsv, workOrdersCsv } from "@/lib/csv";
 import { fmtMin } from "@/lib/sla";
 import { REPEAT_DAYS } from "@/lib/engine";
@@ -22,13 +25,15 @@ const Bars = ({ data, x, y, name, fill }: { data: object[]; x: string; y: string
   <div className="h-60"><ResponsiveContainer><BarChart data={data}><CartesianGrid strokeDasharray="3 3" vertical={false} /><XAxis dataKey={x} fontSize={11} /><YAxis fontSize={11} allowDecimals={y === "hours"} /><Tooltip /><Bar dataKey={y} name={name} fill={fill} /></BarChart></ResponsiveContainer></div>);
 
 export default function Analytics() {
-  const { wos, now } = useApp(); const [days, setDays] = useState("30"); const [line, setLine] = useState(""); const [asset, setAsset] = useState(""); const [prio, setPrio] = useState("");
-  const k = computeKpi(wos, ASSETS, { days: Number(days), line, assetId: asset, priority: prio }, now);
-  const p = computeKpi(wos, ASSETS, { days: Number(days), skip: Number(days), line, assetId: asset, priority: prio }, now); const any = p.count > 0;
+  const { now } = useApp(); const [days, setDays] = useState("30"); const [line, setLine] = useState(""); const [asset, setAsset] = useState(""); const [prio, setPrio] = useState("");
+  const f = { days: Number(days), line, assetId: asset, priority: prio }; const { data, error } = useLoad(JSON.stringify([f, now]), () => api.kpi(f, now));
+  if (!data) return error ? <p role="alert" className="text-red-800">{error}</p> : <p className="text-slate-500">กำลังโหลด…</p>;
+  const { current: k, previous: p } = data; const any = p.count > 0;
   const vs = (cur: number | null, prev: number | null, show: (n: number) => string, up: "good" | "bad") => <Delta cur={cur} prev={any ? prev : null} show={show} up={up} />;
   const pts = (n: number) => `${Math.round(n)} จุด`; const jobs = (n: number) => `${n} งาน`;
-  return (<><PageHeader title="รายงาน / KPI" sub={`คำนวณจากใบงาน BM ${k.count} ใบ (ไม่รวมใบปฏิเสธ/ยกเลิก/ซ้ำ) เทียบกับ ${days} วันก่อนหน้า`} action={<Btn variant="ghost" disabled={!k.count} onClick={() => downloadCsv(`bm-kpi-${days}d-${plantDay(now)}.csv`, workOrdersCsv(k.rows, now))}>Export CSV</Btn>} />
-    <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4"><Pick value={days} onChange={setDays} empty={null} options={[["7", "7 วันล่าสุด"], ["14", "14 วันล่าสุด"], ["30", "30 วันล่าสุด"]]} />
+  return (<><PageHeader title="รายงาน / KPI" sub={`คำนวณจากใบงาน BM ${k.count} ใบ (ไม่รวมใบปฏิเสธ/ยกเลิก/ซ้ำ) เทียบกับ ${days} วันก่อนหน้า`} action={HTTP ? <div className="flex gap-2">{(["xlsx", "pdf", "csv"] as const).map((x) => <a key={x} href={reportFile(x, f, now)} download className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-medium text-slate-700 hover:bg-slate-50">{x.toUpperCase()}</a>)}</div>
+    : <Btn variant="ghost" disabled={!k.count} onClick={() => downloadCsv(`bm-kpi-${days}d-${plantDay(now)}.csv`, workOrdersCsv(k.rows!, now))}>Export CSV</Btn>} />
+    <div className="mb-4 grid grid-cols-2 gap-2 lg:grid-cols-4"><Pick value={days} onChange={setDays} empty={null} options={[["7", "7 วันล่าสุด"], ["14", "14 วันล่าสุด"], ["30", "30 วันล่าสุด"], ...(HTTP ? [["90", "90 วันล่าสุด"], ["365", "365 วันล่าสุด"]] as [string, string][] : [])]} />
       <Pick value={line} onChange={(v) => { setLine(v); setAsset(""); }} empty="ทุกไลน์" options={LINES} /><Pick value={asset} onChange={setAsset} empty="ทุกเครื่อง" options={ASSETS.filter((a) => !line || a.line === line).map((a) => [a.id, a.name])} /><Pick value={prio} onChange={setPrio} empty="ทุก Priority" options={["P1", "P2", "P3", "P4"]} /></div>
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <Stat label="Breakdown" value={k.count} sub={vs(k.count, p.count, jobs, "bad")} /><Stat label="Downtime รวม" value={fmtMin(k.downtimeMin)} sub={vs(k.downtimeMin, p.downtimeMin, fmtMin, "bad")} /><Stat label="MTTR (เวลาซ่อมจริง)" value={min(k.mttrMin)} sub={vs(k.mttrMin, p.mttrMin, fmtMin, "bad")} /><Stat label="MTBF (เวลาปฏิทิน)" value={k.mtbfHours === null ? "—" : `${Math.round(k.mtbfHours)} ชม.`} sub={vs(k.mtbfHours, p.mtbfHours, (n) => `${Math.round(n)} ชม.`, "good")} />

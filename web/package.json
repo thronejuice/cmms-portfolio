@@ -8,18 +8,21 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "gen:api": "openapi-typescript ../api/openapi/openapi.yaml -o src/lib/api-schema.d.ts"
+    "gen:api": "openapi-typescript ../api/openapi/openapi.yaml -o src/lib/api-schema.d.ts",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "clsx": "^2.1.1",
     "lucide-react": "^1.78.0",
     "next": "15.5.31",
+    "qrcode.react": "^4.2.0",
     "react": "19.1.10",
     "react-dom": "19.1.10",
     "recharts": "^3.11.0"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
+    "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
     "@types/react": "^19",

@@ -13,8 +13,9 @@ A portfolio project: a Computerized Maintenance Management System (CMMS) built a
 | Phase | State |
 |---|---|
 | Frontend demo (mock data, swappable API layer) | ✅ this repo, `web/` |
-| API: sign-in, roles and scopes, users, audit log, plant layout, machines with QR codes, versioned SLA, breakdown reports with photos, triage, the full repair workflow, acting supervisors, notifications, SLA alerts and pauses, KPIs with CSV/XLSX/PDF export (`api/`) | ✅ phases B0–B6, not connected to the web app yet |
-| Go Fiber API + PostgreSQL (Release 1) | planned — see [docs/PLAN.md](docs/PLAN.md) and [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) |
+| Web app on the real API (`NEXT_PUBLIC_API_MODE=http`): sign-in, the whole breakdown workflow, reports, users, audit log, QR labels; end-to-end tests, production deployment with backup and restore (`deploy/`) | ✅ phase B7 |
+| API: sign-in, roles and scopes, users, audit log, plant layout, machines with QR codes, versioned SLA, breakdown reports with photos, triage, the full repair workflow, acting supervisors, notifications, SLA alerts and pauses, KPIs with CSV/XLSX/PDF export (`api/`) | ✅ phases B0–B6 |
+| Screens for machines, plants and SLA settings (the API has them), PM, parts stock, purchasing | planned — see [docs/PLAN.md](docs/PLAN.md) and [docs/BACKEND_PLAN.md](docs/BACKEND_PLAN.md) |
 
 ## What the demo shows
 
@@ -33,6 +34,8 @@ A portfolio project: a Computerized Maintenance Management System (CMMS) built a
 
 ## Run it
 
+The demo, with its data in the browser:
+
 ```bash
 cd web
 npm install
@@ -40,17 +43,21 @@ npm run dev          # http://localhost:3000
 npm test             # business-rule tests
 ```
 
-or with Docker:
+The real system — web, API and PostgreSQL with the same fictional people:
 
 ```bash
 docker compose up --build
 ```
 
-Data lives in one browser (`localStorage`), so a job reported on one device does not appear on another. The API layer (`web/src/lib/api.ts`) exposes a `CmmsApi` interface; set `NEXT_PUBLIC_API_MODE=http` once the Go API exists.
+Open http://localhost:3000 and sign in as `E1001` (operator), `M2001` (technician), `M3001` (maintenance supervisor), `P3001` (production supervisor), `M4001` (manager), `A0001` (administrator) or `Q5001` (viewer). The password is `demo-password`.
+
+The hosted demo and `npm run dev` keep their data in one browser (`localStorage`), so a job reported on one device does not appear on another. Both modes sit behind one interface, `CmmsApi` in `web/src/lib/api.ts`; the mode is chosen when the app is built.
+
+To install it on a server, see [docs/DEPLOY.md](docs/DEPLOY.md). To run the end-to-end tests against `docker compose up`: `cd web && npx playwright install chromium && npm run e2e`.
 
 ### API
 
-`docker compose up --build` also starts PostgreSQL and the API on http://localhost:8080, with the same fictional people as the web demo (for example `A0001`, password `demo-password`). The contract is [`api/openapi/openapi.yaml`](api/openapi/openapi.yaml).
+`docker compose up --build` also opens the API itself on http://localhost:8080. The contract is [`api/openapi/openapi.yaml`](api/openapi/openapi.yaml).
 
 ```bash
 cd api
@@ -72,6 +79,6 @@ After changing the contract, run `npm run gen:api` in `web/` to refresh the Type
 
 ## Design notes
 
-- Business rules are pure, unit-tested functions (`web/src/lib/engine.ts`) over a single transition table (`web/src/lib/workflow.ts`); the Go backend must enforce the same table, never a free-form status update.
+- Business rules are pure, unit-tested functions (`web/src/lib/engine.ts`) over a single transition table (`web/src/lib/workflow.ts`); the Go API enforces the same table, and a test compares the two, never a free-form status update.
 - SLA rules live in one place (`web/src/lib/sla.ts`) and mirror the planned `maintenance_sla_configs` table, with versioning so changing a target never affects open work orders.
 - Safety (LOTO/permits) is intentionally a placeholder: the app records, it never asserts a machine is safe.

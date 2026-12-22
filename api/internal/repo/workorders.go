@@ -237,6 +237,18 @@ func (s *Store) AddEvent(ctx context.Context, wo uuid.UUID, status domain.Status
 	return s.db.WithContext(ctx).Exec("INSERT INTO work_order_events (wo_id, status, actor_id, on_behalf_of_id, note) VALUES (?, ?, ?, ?, nullif(?, ''))", wo, status, actor, behalf, note).Error
 }
 
+// JobRef points to another job.
+type JobRef struct {
+	ID uuid.UUID `json:"id"`
+	No string    `json:"no"`
+}
+
+// Duplicates lists the reports that were closed as copies of this job.
+func (s *Store) Duplicates(ctx context.Context, wo uuid.UUID) (list []JobRef, err error) {
+	err = s.db.WithContext(ctx).Raw("SELECT id, wo_no AS no FROM work_orders WHERE duplicate_of_id = ? ORDER BY wo_no", wo).Scan(&list).Error
+	return
+}
+
 func (s *Store) Events(ctx context.Context, wo uuid.UUID) (list []WorkOrderEvent, err error) {
 	err = s.db.WithContext(ctx).Raw("SELECT e.at, e.status, e.note, u.name AS actor_name, b.name AS on_behalf_of_name FROM work_order_events e JOIN users u ON u.id = e.actor_id LEFT JOIN users b ON b.id = e.on_behalf_of_id WHERE wo_id = ? ORDER BY e.id", wo).Scan(&list).Error
 	return

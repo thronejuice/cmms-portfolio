@@ -1,7 +1,7 @@
 import type {
   Acting, AttachmentKind, Db, MachineCondition, Notification, Priority, Role, WoStatus, WorkOrder,
 } from "./types";
-import { PARTS, USERS, assetById, userName } from "@/mock/data";
+import { PARTS, USERS, assetById, covers, userName } from "./directory";
 import { STATUS_LABEL, TRANSITIONS, UNOWNED, isActive, isCancellable, isVoid, type Transition } from "./workflow";
 import { computeSla, isBreached } from "./sla";
 import { fmtDateTime, plantDay } from "./time";
@@ -19,7 +19,7 @@ const need = (v: string | undefined, msg: string) => v?.trim() || fail(msg);
 const time = (iso: string) => new Date(iso).getTime();
 
 export type Command =
-  | { type: "report"; assetId: string; symptom: string; machineCondition: MachineCondition; safetyRisk: boolean; happenedAt: string; impactNote?: string; affectedQty?: number; previousId?: string; photos?: { name: string; dataUrl: string }[] }
+  | { type: "report"; assetId: string; symptom: string; machineCondition: MachineCondition; safetyRisk: boolean; happenedAt: string; impactNote?: string; affectedQty?: number; previousId?: string; photos?: { name: string; dataUrl: string }[]; /** The same for every retry of one report, so that it is opened once. */ key?: string }
   | { type: "transition"; id: string; to: WoStatus; reason?: string; duplicateOf?: string; breachReason?: string; unknownCauseReason?: string; machineStopped?: boolean; partsEta?: string }
   | { type: "assign"; id: string; lead: string; members: string[] }
   /** Triage and assignment in one step, for a job nobody has taken yet. */
@@ -27,7 +27,8 @@ export type Command =
   | { type: "triage"; id: string; priority: Priority; impactNote?: string; affectedQty?: number }
   | { type: "classify"; id: string; failureCategory?: string; rootCause?: string; repairAction?: string; diagnosis?: string }
   | { type: "workLog"; id: string; user: string; activity: string; start: string; end: string }
-  | { type: "part"; id: string; code: string; qty: number }
+  /** The API has no parts list yet, so there the name and unit are typed in and `qty` replaces the earlier total. */
+  | { type: "part"; id: string; code: string; qty: number; name?: string; unit?: string }
   | { type: "photo"; id: string; name: string; kind: AttachmentKind; dataUrl: string }
   | { type: "machineStopped"; id: string }
   | { type: "editStop"; id: string; stoppedAt: string; reason: string }
@@ -39,6 +40,9 @@ export type Command =
   | { type: "productionReady"; id: string }
   | { type: "requestCancel"; id: string; reason: string }
   | { type: "declineCancel"; id: string; reason: string }
+  | { type: "requestPause"; id: string; reason: string }
+  | { type: "approvePause"; id: string }
+  | { type: "declinePause"; id: string; reason: string }
   | { type: "correctAsset"; id: string; assetId: string; reason: string }
   | { type: "duty"; on: boolean }
   | { type: "delegate"; principal: string; deputy: string; from: string; to: string }
@@ -49,35 +53,37 @@ export type Command =
 export interface Authority { role: Role; onBehalfOf?: string }
 const activeActing = (a: Acting, now: string) => !a.cancelledAt && time(a.from) <= time(now) && time(now) < time(a.to);
 
-export function authorities(db: Db, userId: string, now: string): Authority[] {
+/** With the API a role counts only on the lines it was given for, so pass the job when there is one. */
+export function authorities(db: Db, userId: string, now: string, wo?: WorkOrder): Authority[] {
+  if (db.me) return db.me.user.id === userId ? db.me.grants.filter((g) => !wo || covers(g.scopes, wo.assetId)) : [];
   const own = USERS.find((u) => u.id === userId);
   if (!own) return [];
   return [{ role: own.role }, ...db.actings.filter((a) => a.deputy === userId && activeActing(a, now))
     .map((a) => ({ role: USERS.find((u) => u.id === a.principal)!.role, onBehalfOf: a.principal }))];
 }
-export const authorityFor = (db: Db, userId: string, now: string, roles: Role[]) => authorities(db, userId, now).find((a) => roles.includes(a.role));
+export const authorityFor = (db: Db, userId: string, now: string, roles: Role[], wo?: WorkOrder) => authorities(db, userId, now, wo).find((a) => roles.includes(a.role));
 const holders = (db: Db, role: Role, now: string) => USERS.filter((u) => authorityFor(db, u.id, now, [role])).map((u) => u.id);
 
 export const isCrew = (wo: WorkOrder, userId: string) => wo.lead === userId || wo.members.includes(userId);
 /** Anyone who worked on the repair may not confirm the machine or close the job. */
-export const didRepair = (wo: WorkOrder, userId: string) => isCrew(wo, userId) || wo.workLogs.some((l) => l.user === userId);
+export const didRepair = (wo: WorkOrder, userId: string) => isCrew(wo, userId) || wo.workLogs.some((l) => l.user === userId) || !!wo.workers?.includes(userId);
 export const isUrgent = (wo: WorkOrder) => wo.type === "BM" && (wo.safetyRisk || wo.downtimes.some((d) => !d.end));
 
 function authorityToMove(db: Db, wo: WorkOrder, t: Transition, userId: string, now: string): Authority | undefined {
   if (t.to === "Acknowledged" && UNOWNED.includes(wo.status))
-    return isUrgent(wo) && db.onDuty.includes(userId) ? authorityFor(db, userId, now, ["technician"]) : undefined;
+    return isUrgent(wo) && db.onDuty.includes(userId) ? authorityFor(db, userId, now, ["technician"], wo) : undefined;
   if ((t.to === "Restored" || t.to === "Closed") && didRepair(wo, userId)) return undefined;
-  const auth = authorities(db, userId, now).find((a) => t.roles.includes(a.role) && (a.role !== "technician" || isCrew(wo, userId)));
+  const auth = authorities(db, userId, now, wo).find((a) => t.roles.includes(a.role) && (a.role !== "technician" || isCrew(wo, userId)));
   return auth;
 }
 export const availableMoves = (db: Db, wo: WorkOrder, userId: string, now: string) =>
   (TRANSITIONS[wo.status] ?? []).filter((t) => authorityToMove(db, wo, t, userId, now));
 
 export const canAssign = (db: Db, wo: WorkOrder, userId: string, now: string) =>
-  isActive(wo.status) && wo.status !== "Submitted" && !!authorityFor(db, userId, now, ["supervisor"]);
+  isActive(wo.status) && wo.status !== "Submitted" && !!authorityFor(db, userId, now, ["supervisor"], wo);
 /** Crew and maintenance supervisor may record repair data until the job is closed. */
 export const canRecord = (db: Db, wo: WorkOrder, userId: string, now: string) =>
-  !isVoid(wo.status) && wo.status !== "Closed" && !UNOWNED.includes(wo.status) && (isCrew(wo, userId) || !!authorityFor(db, userId, now, ["supervisor"]));
+  !isVoid(wo.status) && wo.status !== "Closed" && !UNOWNED.includes(wo.status) && (isCrew(wo, userId) || !!authorityFor(db, userId, now, ["supervisor"], wo));
 
 /** Until the job ends, everyone except read-only users may write in its thread. */
 export const canComment = (wo: WorkOrder, userId: string) => !isVoid(wo.status) && wo.status !== "Closed" && USERS.some((u) => u.id === userId && u.role !== "viewer");
@@ -340,6 +346,9 @@ export function execute(input: Db, cmd: Command, actor: string, now: string): { 
       wo.cancelRequest = undefined; event(wo, auth, `ไม่ยกเลิกใบ: ${reason}`); audit(wo.no, "ไม่อนุมัติการยกเลิก", auth, { reason });
       send([req.by, wo.lead], wo, `ไม่ยกเลิกใบ: ${reason}`); return { db };
     }
+
+    case "requestPause": case "approvePause": case "declinePause":
+      return fail("การหยุดนับ SLA ใช้ได้เมื่อต่อกับระบบจริงเท่านั้น");
 
     case "correctAsset": {
       const auth = allow(["supervisor"], "แก้เครื่องได้เฉพาะหัวหน้าบำรุง"); const reason = need(cmd.reason, "ระบุเหตุผลที่แก้เครื่อง");

@@ -1,12 +1,25 @@
-import type { Db } from "./types";
+import type { Db, WorkOrder } from "./types";
 import { NOW, seedDb } from "@/mock/data";
-import { RuleError, execute, runSlaAlerts, type Command } from "./engine";
+import { ASSETS, assetById } from "./directory";
+import { RuleError, execute, isCrew, runSlaAlerts, type Command } from "./engine";
+import { computeKpi, type Kpi, type KpiFilter, type KpiSummary } from "./kpi";
+import { http, serverNow } from "./http";
+import { HTTP } from "./mode";
+import { isActive } from "./workflow";
 
-/** Swappable API layer. NEXT_PUBLIC_API_MODE=mock (default) uses in-browser data; "http" will call the Go Fiber API. */
+/** `status` is one status, or `open` for every job that is not closed yet. `line` is a line as the directory shows it. */
+export interface JobFilter { q?: string; status?: string; type?: string; priority?: string; line?: string; assetId?: string; technician?: string; limit?: number }
+
+/** Swappable API layer. NEXT_PUBLIC_API_MODE=mock (default) uses in-browser data; "http" calls the Go API. */
 export interface CmmsApi {
-  getState(): Promise<Db>;
+  /** Every job that is still open, and `open` in full whatever its status. */
+  getState(open?: string): Promise<Db>;
   /** Runs one business command as `actor`; rejects with RuleError when a rule blocks it. Returns the new id, if any. */
   run(cmd: Command, actor: string): Promise<string | undefined>;
+  /** Jobs of any status, newest first. */
+  jobs(f: JobFilter): Promise<{ rows: WorkOrder[]; total: number }>;
+  /** The last `days` days next to the same number of days before. */
+  kpi(f: KpiFilter, now: string): Promise<{ current: Kpi; previous: KpiSummary }>;
 }
 
 const KEY = "cmms-portfolio-db-v3";
@@ -14,7 +27,7 @@ let memory: Db | null = null;
 
 // Demo clock: starts at the fixed demo "now", advances in real time, and resumes from the last time seen after a reload.
 let base = new Date(NOW).getTime(); let anchor = Date.now();
-export const demoNow = () => new Date(base + (Date.now() - anchor)).toISOString();
+const demoNow = () => new Date(base + (Date.now() - anchor)).toISOString();
 const setClock = (ms: number) => { base = ms; anchor = Date.now(); };
 
 function load(): Db {
@@ -38,12 +51,16 @@ export function resetMock() { try { localStorage.removeItem(KEY); } catch {} mem
 const mock: CmmsApi = {
   async getState() { const db = load(); const next = runSlaAlerts(db, demoNow()); if (next !== db) save(next); return next; },
   async run(cmd, actor) { const { db, id } = execute(load(), cmd, actor, demoNow()); save(db); return id; },
+  async jobs({ q = "", status, type, priority, line, assetId, technician }) {
+    const rows = load().workOrders.filter((w) => {
+      const a = assetById(w.assetId);
+      return (!type || w.type === type) && (!status || (status === "open" ? isActive(w.status) || w.status === "Restored" : w.status === status)) && (!priority || w.priority === priority) && (!line || a?.line === line)
+        && (!assetId || w.assetId === assetId) && (!technician || isCrew(w, technician)) && `${w.no} ${w.title} ${a?.name} ${a?.code}`.toLowerCase().includes(q.trim().toLowerCase());
+    });
+    return { rows, total: rows.length };
+  },
+  async kpi(f, now) { const { workOrders } = load(); return { current: computeKpi(workOrders, ASSETS, f, now), previous: computeKpi(workOrders, ASSETS, { ...f, skip: f.days }, now) }; },
 };
 
-// Placeholder for the real backend: each command maps to one REST endpoint (docs/BACKEND_PLAN.md §7).
-const http: CmmsApi = {
-  async getState() { throw new Error("HTTP mode not implemented yet (Release 1 backend)"); },
-  async run() { throw new Error("not implemented"); },
-};
-
-export const api: CmmsApi = process.env.NEXT_PUBLIC_API_MODE === "http" ? http : mock;
+export const api: CmmsApi = HTTP ? http : mock;
+export const nowIso = HTTP ? serverNow : demoNow;

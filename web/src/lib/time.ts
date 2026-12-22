@@ -7,3 +7,6 @@ export const fromInput = (v: string) => new Date(`${v}:00+07:00`).toISOString();
 export const addMin = (iso: string, m: number) => new Date(new Date(iso).getTime() + m * 60_000).toISOString();
 /** YYYY-MM-DD in plant time. */
 export const plantDay = (iso: string) => toInput(iso).slice(0, 10);
+/** The moment a YYYY-MM-DD begins at the plant. */
+export const dayStart = (day: string) => fromInput(`${day}T00:00`);
+export const addDays = (day: string, n: number) => plantDay(addMin(dayStart(day), n * 1440));

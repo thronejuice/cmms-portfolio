@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/thronejuice/cmms-portfolio/api/internal/authz"
 	"github.com/thronejuice/cmms-portfolio/api/internal/domain"
 )
 
@@ -43,6 +44,23 @@ type Technician struct {
 	Name         string    `json:"name"`
 	OnDuty       bool      `json:"on_duty"`
 	OpenJobs     int       `json:"open_jobs"`
+
+	Scopes authz.Scopes `json:"scopes" gorm:"-"`
+}
+
+// TechnicianScopes lists every active technician with the places they work in.
+func (s *Store) TechnicianScopes(ctx context.Context) (map[uuid.UUID]authz.Scopes, error) {
+	var list []struct {
+		UserID uuid.UUID
+		authz.Scope
+	}
+	err := s.db.WithContext(ctx).Raw(`SELECT c.user_id, c.plant_id, c.area_id, c.line_id FROM user_scopes c JOIN user_roles r ON r.user_id = c.user_id AND r.role_code = 'technician'
+		JOIN users u ON u.id = c.user_id WHERE u.status = 'active'`).Scan(&list).Error
+	out := map[uuid.UUID]authz.Scopes{}
+	for _, r := range list {
+		out[r.UserID] = append(out[r.UserID], r.Scope)
+	}
+	return out, err
 }
 
 func (s *Store) Technicians(ctx context.Context, ids []uuid.UUID) (list []Technician, err error) {
@@ -161,11 +179,12 @@ type Acting struct {
 	StartsAt      time.Time  `json:"starts_at"`
 	EndsAt        time.Time  `json:"ends_at"`
 	CancelledAt   *time.Time `json:"cancelled_at"`
+	CreatedByName string     `json:"created_by_name"`
 }
 
 const (
 	actingNow   = "a.cancelled_at IS NULL AND a.starts_at <= now() AND now() < a.ends_at"
-	actingQuery = "SELECT a.*, b.name AS principal_name, d.name AS deputy_name FROM acting_assignments a JOIN users b ON b.id = a.principal_id JOIN users d ON d.id = a.deputy_id WHERE "
+	actingQuery = "SELECT a.*, b.name AS principal_name, d.name AS deputy_name, c.name AS created_by_name FROM acting_assignments a JOIN users b ON b.id = a.principal_id JOIN users d ON d.id = a.deputy_id JOIN users c ON c.id = a.created_by WHERE "
 )
 
 // ActingFor lists whom a person stands in for right now.

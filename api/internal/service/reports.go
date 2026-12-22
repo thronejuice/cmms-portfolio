@@ -199,15 +199,12 @@ func (s *Service) measured(ctx context.Context, st *repo.Store, by Actor, f repo
 	if err != nil {
 		return nil, err
 	}
-	versions := map[uuid.UUID]repo.SLAVersion{}
+	versions := slaVersions{}
 	out := make([]measuredJob, len(jobs))
 	for i, j := range jobs {
-		v, ok := versions[j.SLAVersionID]
-		if !ok {
-			if v, err = st.SLAVersion(ctx, j.SLAVersionID); err != nil {
-				return nil, err
-			}
-			versions[j.SLAVersionID] = v
+		v, err := versions.get(ctx, st, j.SLAVersionID)
+		if err != nil {
+			return nil, err
 		}
 		out[i] = measuredJob{j, domain.Meters(targetFor(v, j.Priority), j.ReportedAt, j.AcknowledgedAt, j.ArrivedAt, j.Restorations, j.Pauses, now)}
 	}

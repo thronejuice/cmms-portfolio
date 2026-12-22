@@ -38,6 +38,7 @@ function meter(label: SlaMetric, target: number, elapsed: number, done: boolean,
  * Targets follow the current priority; the clock never restarts when priority changes.
  */
 export function computeSla(wo: WorkOrder, now: string): SlaMeter[] {
+  if (wo.sla) return wo.sla;
   if (wo.type !== "BM" || isVoid(wo.status)) return [];
   const cfg = slaFor(wo.priority);
   return [
